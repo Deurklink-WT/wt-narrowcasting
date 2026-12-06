@@ -132,3 +132,22 @@ html, body {
 #stage.landscape .rss-item:nth-child(n+3) { border-top: 3px dotted rgba(94, 29, 120, 0.55); }
 #stage.landscape .rss-kop { font-size: 38px; }
 #stage.landscape .rss-foto { flex-basis: 200px; height: 140px; }
+
+/* ---------- OV-info (vertrektijden) ---------- */
+.tr-list { position: absolute; left: 0; right: 0; top: 330px; bottom: 130px; padding: 20px 50px; overflow: hidden; }
+.tr-row { display: grid; grid-template-columns: 190px 1fr 110px 200px; gap: 20px; align-items: center; padding: 18px 0; }
+.tr-row + .tr-row { border-top: 3px dotted rgba(94, 29, 120, 0.4); }
+.tr-head { font-size: 24px; text-transform: uppercase; letter-spacing: 1px; color: #4e1460; padding-top: 0; }
+.tr-tijd { font-size: 52px; font-weight: 800; white-space: nowrap; }
+.tr-vertraging { display: inline-block; margin-left: 8px; font-size: 30px; color: var(--rood); vertical-align: top; }
+.tr-naar b { display: block; font-size: 44px; font-weight: 800; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-naar span { display: block; font-size: 24px; color: #4e1460; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-naar .tr-melding { color: var(--rood); font-weight: 700; }
+.tr-spoor { font-size: 46px; font-weight: 800; text-align: center; border: 3px solid var(--paars); border-radius: 10px; padding: 2px 0; }
+.tr-spoor.gewijzigd { background: var(--rood); border-color: var(--rood); color: #fff; }
+.tr-type { font-size: 26px; color: #4e1460; }
+.tr-row.vervallen .tr-tijd, .tr-row.vervallen .tr-naar b { text-decoration: line-through; opacity: 0.6; }
+#stage.landscape .tr-list { top: 220px; padding-top: 10px; }
+#stage.landscape .tr-row { padding: 10px 0; grid-template-columns: 170px 1fr 110px 220px; }
+#stage.landscape .tr-tijd { font-size: 44px; }
+#stage.landscape .tr-naar b { font-size: 38px; }

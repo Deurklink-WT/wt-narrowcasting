@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.utils.html import escapejs, format_html
 from django.utils.safestring import mark_safe
 
-from .models import WEEKDAY_CHOICES, ContentItem, Screen, ScreenGroup, YesplanSettings, YesplanZaal
+from .models import WEEKDAY_CHOICES, ContentItem, OVSettings, Screen, ScreenGroup, YesplanSettings, YesplanZaal
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 VIDEO_EXT = {".mp4", ".m4v", ".webm"}
@@ -289,6 +289,8 @@ class ContentItemForm(forms.ModelForm):
             count = data.get("rss_count") or 0
             if not 1 <= count <= 10:
                 self.add_error("rss_count", "Kies 1 tot 10 berichten.")
+        if kind == ContentItem.KIND_OV and not 1 <= (data.get("rss_count") or 0) <= 12:
+            self.add_error("rss_count", "Kies 1 tot 12 vertrektijden.")
         start, end = data.get("start"), data.get("end")
         if start and end and end < start:
             self.add_error("end", "De einddatum ligt voor de startdatum.")
@@ -326,7 +328,7 @@ class ContentItemAdmin(admin.ModelAdmin):
     def thumb(self, obj):
         if obj.file and obj.kind in (ContentItem.KIND_IMAGE, ContentItem.KIND_TEMPLATE):
             return format_html('<img src="{}" style="height:48px;max-width:80px;object-fit:cover">', obj.file.url)
-        icons = {"video": "🎬", "webpage": "🌐", "dayoverview": "📅", "template": "🟪", "rss": "📰"}
+        icons = {"video": "🎬", "webpage": "🌐", "dayoverview": "📅", "template": "🟪", "rss": "📰", "ov": "🚆"}
         return icons.get(obj.kind, "")
 
     @admin.display(description="status")
@@ -481,6 +483,40 @@ class YesplanSettingsAdmin(admin.ModelAdmin):
         cache.clear()
 
 
+@admin.register(OVSettings)
+class OVSettingsAdmin(admin.ModelAdmin):
+    readonly_fields = ["status"]
+    fields = ["status", "station_code", "station_name", "ns_api_key"]
+
+    def has_add_permission(self, request):
+        return super().has_add_permission(request) and not OVSettings.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        obj = OVSettings.load()
+        return HttpResponseRedirect(reverse("admin:signage_ovsettings_change", args=[obj.pk]))
+
+    @admin.display(description="status")
+    def status(self, obj):
+        from . import ov
+
+        if not obj.ns_api_key:
+            return "Nog geen NS-API-sleutel ingevuld."
+        try:
+            n = len(ov.fetch(obj))
+            return f"Verbinding met NS werkt: {n} vertrekken gevonden voor {obj.station_name}."
+        except ov.OVError as exc:
+            return format_html('<b style="color:#c62828">{}</b>', exc)
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        from django.core.cache import cache
+
+        cache.delete(f"ov-{obj.station_code}")
+
+
 # ---- Agenda als eerste onderdeel in het menu links en op de startpagina ----
 _standaard_app_list = admin.site.get_app_list
 
@@ -493,7 +529,9 @@ def _app_list_met_agenda(request, app_label=None):
         yesplan_models = []
         for app in apps:
             if app["app_label"] == "signage":
-                yesplan_models = [m for m in app["models"] if m["object_name"] in ("YesplanSettings", "YesplanZaal")]
+                yesplan_models = [
+                    m for m in app["models"] if m["object_name"] in ("YesplanSettings", "YesplanZaal", "OVSettings")
+                ]
                 app["models"] = [m for m in app["models"] if m not in yesplan_models]
         apps = [a for a in apps if a["models"]]
         planning = (

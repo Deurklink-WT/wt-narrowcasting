@@ -10,16 +10,16 @@
     var show = {
       file: kind === 'image' || kind === 'video' || kind === 'template',
       url: kind === 'webpage' || kind === 'rss',
-      rss_count: kind === 'rss'
+      rss_count: kind === 'rss' || kind === 'ov'
     };
     Object.keys(show).forEach(function (k) { var r = row(k); if (r) { r.style.display = show[k] ? '' : 'none'; } });
     var tpl = fieldset('heading');
     if (tpl) {
       // Bij RSS is alleen de kop nodig (titel boven het nieuws).
-      tpl.style.display = (kind === 'template' || kind === 'rss') ? '' : 'none';
-      ['kicker', 'subheading', 'info_rows'].forEach(function (k) { var r = row(k); if (r) { r.style.display = kind === 'rss' ? 'none' : ''; } });
+      tpl.style.display = (kind === 'template' || kind === 'rss' || kind === 'ov') ? '' : 'none';
+      ['kicker', 'subheading', 'info_rows'].forEach(function (k) { var r = row(k); if (r) { r.style.display = (kind === 'rss' || kind === 'ov') ? 'none' : ''; } });
       var d = row('heading').closest('details');
-      if (kind === 'template' || kind === 'rss') { tpl.classList.remove('collapsed'); if (d) { d.open = true; } }
+      if (kind === 'template' || kind === 'rss' || kind === 'ov') { tpl.classList.remove('collapsed'); if (d) { d.open = true; } }
     }
   }
   document.addEventListener('DOMContentLoaded', function () {

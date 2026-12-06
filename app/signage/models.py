@@ -200,6 +200,7 @@ class ContentItem(models.Model):
     KIND_TEMPLATE = "template"
     KIND_DAYOVERVIEW = "dayoverview"
     KIND_RSS = "rss"
+    KIND_OV = "ov"
     KIND_CHOICES = [
         (KIND_IMAGE, "Afbeelding (JPG/PNG)"),
         (KIND_VIDEO, "Video (MP4)"),
@@ -207,6 +208,7 @@ class ContentItem(models.Model):
         (KIND_TEMPLATE, "Huisstijl-sjabloon: wayfinding/mededeling"),
         (KIND_DAYOVERVIEW, "Dagoverzicht uit Yesplan (automatisch)"),
         (KIND_RSS, "Nieuws uit een RSS-feed (automatisch)"),
+        (KIND_OV, "OV-info: vertrektijden treinen (automatisch)"),
     ]
 
     title = models.CharField("titel (intern)", max_length=150)
@@ -224,7 +226,8 @@ class ContentItem(models.Model):
         help_text="Bij Webpagina: de pagina. Bij RSS: het adres van de feed, bijv. https://feeds.nos.nl/nosnieuwsalgemeen",
     )
     rss_count = models.PositiveSmallIntegerField(
-        "aantal berichten", default=5, help_text="Bij RSS: hoeveel berichten er op het scherm komen (1 tot 10)."
+        "aantal regels", default=5,
+        help_text="Bij RSS: aantal berichten (1 tot 10). Bij OV-info: aantal vertrektijden (1 tot 12).",
     )
 
     # Velden voor het huisstijl-sjabloon
@@ -378,3 +381,32 @@ class YesplanSettings(models.Model):
 
     def exclude_status_list(self):
         return self._lines(self.exclude_statuses)
+
+
+class OVSettings(models.Model):
+    """Eén rij met de instellingen voor OV-info (vertrektijden)."""
+
+    station_code = models.CharField(
+        "stationscode", max_length=10, default="ES", help_text="NS-stationscode. ES = Enschede."
+    )
+    station_name = models.CharField("stationsnaam op het scherm", max_length=60, default="Enschede")
+    ns_api_key = models.CharField(
+        "NS-API-sleutel", max_length=100, blank=True,
+        help_text="Gratis aan te vragen op apiportal.ns.nl (product 'Ns-App'). Vul de 'Primary key' in.",
+    )
+
+    class Meta:
+        verbose_name = "OV-instellingen"
+        verbose_name_plural = "OV-instellingen"
+
+    def __str__(self):
+        return "OV-instellingen"
+
+    @classmethod
+    def load(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)

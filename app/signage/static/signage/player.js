@@ -248,6 +248,45 @@
     done(root);
   }
 
+  function renderOv(item, done) {
+    var data = item.ov || { title: 'Vertrektijden treinen', items: [] };
+    var root = el('div', 'wt');
+    var header = el('div', 'ov-header');
+    header.appendChild(logo());
+    var clock = el('div', 'ov-clock', hhmm(theaterNow()));
+    header.appendChild(clock);
+    header.appendChild(el('div', 'ov-title', data.title || 'Vertrektijden treinen'));
+    if (data.station) { header.appendChild(el('div', 'ov-date', 'Station ' + data.station)); }
+    root.appendChild(header);
+    var table = el('div', 'tr-list');
+    var head = el('div', 'tr-row tr-head');
+    ['Vertrek', 'Naar', 'Spoor', 'Trein'].forEach(function (h) { head.appendChild(el('div', null, h)); });
+    table.appendChild(head);
+    (data.items || []).forEach(function (d) {
+      var row = el('div', 'tr-row' + (d.cancelled ? ' vervallen' : ''));
+      var t = el('div', 'tr-tijd', d.time);
+      if (d.delay) { t.appendChild(el('span', 'tr-vertraging', '+' + d.delay)); }
+      row.appendChild(t);
+      var naar = el('div', 'tr-naar');
+      naar.appendChild(el('b', null, d.direction));
+      var sub = d.cancelled ? 'Rijdt niet' : (d.message || (d.via ? 'via ' + d.via : ''));
+      if (sub) { naar.appendChild(el('span', d.cancelled || d.message ? 'tr-melding' : null, sub)); }
+      row.appendChild(naar);
+      row.appendChild(el('div', 'tr-spoor' + (d.track_changed ? ' gewijzigd' : ''), d.track));
+      row.appendChild(el('div', 'tr-type', d.type));
+      table.appendChild(row);
+    });
+    if (!(data.items || []).length) { table.appendChild(el('div', 'ov-empty', data.error ? 'Vertrektijden tijdelijk niet beschikbaar.' : 'Geen vertrekken.')); }
+    root.appendChild(table);
+    var foot = el('div', 'ov-foot');
+    foot.appendChild(el('span', null, 'Bron: NS'));
+    var bar = el('div', 'wt-bar'); bar.appendChild(foot);
+    root.appendChild(bar);
+    clearInterval(state.clockTimer);
+    state.clockTimer = setInterval(function () { clock.textContent = hhmm(theaterNow()); }, 5000);
+    done(root);
+  }
+
   function overviewPages(events) {
     var per = state.screen.orientation === 'landscape' ? 4 : 6;
     var now = nowMs();
@@ -373,7 +412,7 @@
     var single = items.length === 1;
 
     // Eén statisch item: niet steeds opnieuw laden, alleen af en toe controleren.
-    if (single && sameItem(item, state.current) && item.kind !== 'dayoverview' && item.kind !== 'template' && item.kind !== 'rss') {
+    if (single && sameItem(item, state.current) && item.kind !== 'dayoverview' && item.kind !== 'template' && item.kind !== 'rss' && item.kind !== 'ov') {
       return schedule(15000);
     }
 
@@ -400,7 +439,7 @@
     }
 
     if (item.kind !== 'dayoverview') { clearInterval(state.pageTimer); }
-    if (item.kind !== 'dayoverview' && item.kind !== 'rss') { clearInterval(state.clockTimer); }
+    if (item.kind !== 'dayoverview' && item.kind !== 'rss' && item.kind !== 'ov') { clearInterval(state.clockTimer); }
     try {
       if (item.kind === 'image') { renderImage(item, done); }
       else if (item.kind === 'video') { renderVideo(item, done, advance, single); }
@@ -408,6 +447,7 @@
       else if (item.kind === 'template') { renderTemplate(item, done); }
       else if (item.kind === 'dayoverview') { renderOverview(item, done); }
       else if (item.kind === 'rss') { renderRss(item, done); }
+      else if (item.kind === 'ov') { renderOv(item, done); }
       else { schedule(3000); }
     } catch (e) {
       schedule(5000);

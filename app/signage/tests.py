@@ -264,7 +264,7 @@ class MDCTests(TestCase):
         apps = self.client.get("/beheer/").context["app_list"]
         self.assertEqual([a["app_label"] for a in apps], ["signage", "planning", "auth"])
         planning = [m["object_name"] for m in apps[1]["models"]]
-        self.assertEqual(planning, ["Agenda", "YesplanSettings", "YesplanZaal"])
+        self.assertEqual(planning, ["Agenda", "OVSettings", "YesplanSettings", "YesplanZaal"])
 
 
 class AgendaVerplaatsTests(TestCase):
@@ -365,3 +365,26 @@ class RSSTests(TestCase):
         rss_item = data["items"][0]["rss"]
         self.assertEqual(rss_item["title"], "NOS Nieuws")
         self.assertEqual(len(rss_item["items"]), 1)
+
+
+NS_VOORBEELD = {"payload": {"departures": [
+    {"direction": "Zwolle", "plannedDateTime": "2026-12-06T22:41:00+0100", "actualDateTime": "2026-12-06T22:44:00+0100",
+     "plannedTrack": "2b", "actualTrack": "3", "product": {"longCategoryName": "Sprinter", "operatorName": "NS"},
+     "routeStations": [{"mediumName": "Hengelo"}, {"mediumName": "Almelo"}], "cancelled": False, "messages": []},
+]}}
+
+
+class OVTests(TestCase):
+    def test_parse(self):
+        from . import ov
+
+        d = ov.parse(NS_VOORBEELD)[0]
+        self.assertEqual((d["time"], d["delay"], d["track"], d["track_changed"], d["via"]),
+                         ("22:41", 3, "3", True, "Hengelo, Almelo"))
+
+    def test_zonder_sleutel(self):
+        from . import ov
+
+        data = ov.departures()
+        self.assertEqual(data["items"], [])
+        self.assertIn("sleutel", data["error"])

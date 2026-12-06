@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 
-from . import rss, yesplan
+from . import ov, rss, yesplan
 from .models import ContentItem, Screen
 
 _HERE = Path(__file__).resolve().parent
@@ -56,6 +56,10 @@ def serialize_item(item, request):
         }
         # Zodat de player ziet dat er nieuwe berichten zijn.
         data["modified"] = data["modified"] + "|" + "|".join(i["title"] for i in feed.get("items", []))[:200]
+    if item.kind == ContentItem.KIND_OV:
+        dep = ov.departures(min(max(item.rss_count, 1), 12))
+        data["ov"] = {"title": item.heading or "Vertrektijden treinen", **dep}
+        data["modified"] = data["modified"] + "|" + "|".join(f"{d['time']}{d['delay']}{d['track']}" for d in dep["items"])
     if item.kind == ContentItem.KIND_TEMPLATE:
         data["template"] = {
             "kicker": item.kicker,
