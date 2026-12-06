@@ -16,3 +16,12 @@ msgstr "Geselecteerde %s kiezen"
 
 msgid "Remove selected %s"
 msgstr "Geselecteerde %s verwijderen"
+
+msgid "Choose %s by selecting them and then select the \"Choose\" arrow button."
+msgstr "Kies %s door ze te selecteren en dan op de pijl \"Kiezen\" te klikken."
+
+msgid "Remove %s by selecting them and then select the \"Remove\" arrow button."
+msgstr "Verwijder %s door ze te selecteren en dan op de pijl \"Verwijderen\" te klikken."
+
+msgid "(click to clear)"
+msgstr "(klik om te wissen)"

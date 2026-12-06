@@ -21,8 +21,17 @@
     <label class="chk"><input type="checkbox" id="toon-inhoud" checked> <span class="dot dot-inhoud"></span> Geplande inhoud</label>
     <span id="agenda-status" class="agenda-status"></span>
   </div>
-  {% if can_add %}<p class="agenda-hint">Sleep over een leeg stuk in de agenda om iets nieuws te plannen. Klik op een voorstelling om er een mededeling voor te maken.</p>{% endif %}
+  {% if can_add %}<p class="agenda-hint">Sleep over een leeg stuk om iets nieuws te plannen. Versleep een rood blok of trek aan de boven- of onderrand om de tijd te wijzigen. Klik op een voorstelling om er een mededeling voor te maken.</p>{% endif %}
   <div id="agenda"></div>
+  <div id="agenda-modal" class="agenda-modal" hidden>
+    <div class="agenda-modal-box" role="dialog" aria-modal="true" aria-label="Planning">
+      <div class="agenda-modal-head">
+        <span class="agenda-modal-title">Planning</span>
+        <button type="button" class="agenda-modal-close" aria-label="Sluiten">×</button>
+      </div>
+      <iframe id="agenda-frame" title="Formulier"></iframe>
+    </div>
+  </div>
   <div id="agenda-pop" class="agenda-pop" hidden>
     <button type="button" class="pop-close" aria-label="Sluiten">×</button>
     <div class="pop-zaal"></div>
@@ -33,6 +42,7 @@
   </div>
 </div>
 {{ add_url|json_script:"agenda-add-url" }}
+<form id="agenda-csrf" hidden>{% csrf_token %}</form>
 <script>
 (function () {
   'use strict';
@@ -70,6 +80,63 @@
   }
   function hidePop() { pop.hidden = true; }
 
+  // Verslepen of oprekken van een gepland blok meteen opslaan.
+  function saveMove(info) {
+    var token = document.querySelector('#agenda-csrf input[name=csrfmiddlewaretoken]').value;
+    var ev = info.event, old = info.oldEvent;
+    var id = ev.id.split('-')[0].replace(/^i/, '');
+    status.textContent = 'Opslaan…'; status.className = 'agenda-status';
+    fetch('{% url "agenda_move" %}', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+      body: JSON.stringify({
+        id: id, oldStart: old.start.toISOString(), oldEnd: (old.end || old.start).toISOString(),
+        newStart: ev.start.toISOString(), newEnd: (ev.end || ev.start).toISOString()
+      })
+    })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'fout ' + r.status }; }); })
+      .then(function (res) {
+        if (!res.ok) { throw new Error(res.error || 'Opslaan mislukt'); }
+        status.textContent = 'Opgeslagen.';
+        cal.refetchEvents();
+      })
+      .catch(function (err) {
+        info.revert();
+        status.textContent = 'Niet opgeslagen: ' + err.message;
+        status.className = 'agenda-status error';
+      });
+  }
+
+  // Formulieren openen in een venster bovenop de agenda (zoals de Mac-agenda).
+  var modal = document.getElementById('agenda-modal');
+  var frame = document.getElementById('agenda-frame');
+  var modalTitle = modal.querySelector('.agenda-modal-title');
+  function openForm(url, title) {
+    hidePop();
+    modalTitle.textContent = title || 'Planning';
+    frame.src = url + (url.indexOf('?') === -1 ? '?' : '&') + '_popup=1';
+    modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+  function closeForm(saved) {
+    modal.hidden = true;
+    frame.src = 'about:blank';
+    document.body.style.overflow = '';
+    cal.unselect();
+    if (saved) { cal.refetchEvents(); }
+  }
+  frame.addEventListener('load', function () {
+    var doc;
+    try { doc = frame.contentDocument; } catch (e) { return; }
+    if (!doc || !doc.location || doc.location.href === 'about:blank') { return; }
+    // Na opslaan of verwijderen toont Django een 'popup-antwoord': dan sluiten en de agenda verversen.
+    if (doc.getElementById('django-admin-popup-response-constants')) { closeForm(true); return; }
+    var h1 = doc.querySelector('#content h1');
+    if (h1) { var t = h1.textContent.trim(); modalTitle.textContent = t.charAt(0).toUpperCase() + t.slice(1); }
+  });
+  modal.querySelector('.agenda-modal-close').addEventListener('click', function () { closeForm(false); });
+  modal.addEventListener('click', function (e) { if (e.target === modal) { closeForm(false); } });
+
   var initialView = 'timeGridWeek';
   try { initialView = JSON.parse(localStorage.getItem('wtnc-agenda') || '{}').v || initialView; } catch (e) {}
 
@@ -93,6 +160,10 @@
     eventTimeFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
     slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
     selectable: CAN_ADD,
+    editable: false,  // per blok aangezet door de server
+    eventResizableFromStart: true,
+    eventDrop: function (info) { saveMove(info); },
+    eventResize: function (info) { saveMove(info); },
     selectMirror: true,
     events: function (info, ok, fail) {
       status.textContent = 'Laden…';
@@ -125,8 +196,8 @@
     },
     eventClick: function (arg) {
       var ev = arg.event, p = ev.extendedProps;
-      if (p.bron !== 'yesplan') { return; } // inhoud: de link opent het item
       arg.jsEvent.preventDefault();
+      if (p.bron !== 'yesplan') { openForm(ev.url, ev.title); return; }
       pop.querySelector('.pop-zaal').textContent = p.zaal;
       pop.querySelector('.pop-title').textContent = ev.title;
       pop.querySelector('.pop-extra').textContent = p.extra || '';
@@ -158,8 +229,8 @@
     select: function (sel) {
       var start = sel.start, end = sel.end;
       if (sel.allDay) { end = new Date(end.getTime() - 60 * 1000); }
-      window.location.href = ADD_URL + '?start=' + encodeURIComponent(local(start)) +
-        '&end=' + encodeURIComponent(local(end)) + targetParams();
+      openForm(ADD_URL + '?start=' + encodeURIComponent(local(start)) +
+        '&end=' + encodeURIComponent(local(end)) + targetParams(), 'Nieuwe planning');
     },
     datesSet: function (arg) { hidePop(); remember(arg.view.type); }
   });
@@ -169,7 +240,13 @@
     el.addEventListener('change', function () { remember(); hidePop(); cal.refetchEvents(); });
   });
   pop.querySelector('.pop-close').addEventListener('click', hidePop);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { hidePop(); } });
+  var makeBtn = pop.querySelector('.pop-make');
+  if (makeBtn) {
+    makeBtn.addEventListener('click', function (e) { e.preventDefault(); openForm(makeBtn.getAttribute('href'), 'Mededeling maken'); });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { if (!modal.hidden) { closeForm(false); } else { hidePop(); } }
+  });
   document.addEventListener('click', function (e) {
     if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('.fc-event')) { hidePop(); }
   });

@@ -5,12 +5,15 @@ from datetime import datetime, time, timedelta
 from django.contrib import admin
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db.models import Q
+import json
+
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST
 
 from . import yesplan
 from .admin import allowed_groups, can_manage_all
@@ -162,6 +165,7 @@ def agenda_data(request):
 
     if request.GET.get("inhoud", "1") == "1":
         change = "admin:signage_contentitem_change"
+        can_edit = request.user.has_perm("signage.change_contentitem")
         for item in items:
             for occ in _occurrences(item, first, last):
                 events.append(
@@ -173,6 +177,7 @@ def agenda_data(request):
                         "backgroundColor": KIND_COLORS.get(item.kind, "#e32219"),
                         "borderColor": KIND_COLORS.get(item.kind, "#e32219"),
                         "classNames": ["ev-inhoud"],
+                        "editable": can_edit and not occ["allDay"],
                         "extendedProps": {
                             "bron": "inhoud",
                             "soort": item.get_kind_display(),
@@ -181,3 +186,62 @@ def agenda_data(request):
                     }
                 )
     return JsonResponse({"events": events, "errors": errors})
+
+
+def _shift_weekdays(weekdays, days):
+    """Dagenpatroon meeschuiven als een blok naar een andere dag wordt gesleept."""
+    if not weekdays or len(weekdays) == 7 or days % 7 == 0:
+        return weekdays
+    return "".join(sorted(str((int(d) - 1 + days) % 7 + 1) for d in weekdays))
+
+
+@staff_member_required
+@require_POST
+def agenda_move(request):
+    """Een blok is in de agenda versleept of opgerekt: de planning van het item aanpassen."""
+    if not request.user.has_perm("signage.change_contentitem"):
+        return JsonResponse({"ok": False, "error": "Je mag geen inhoud wijzigen."}, status=403)
+    try:
+        data = json.loads(request.body)
+        pk = int(data["id"])
+        old_start, new_start = parse_datetime(data["oldStart"]), parse_datetime(data["newStart"])
+        old_end, new_end = parse_datetime(data["oldEnd"]), parse_datetime(data["newEnd"])
+        if None in (old_start, new_start, old_end, new_end):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"ok": False, "error": "Onbegrijpelijke wijziging."}, status=400)
+
+    items = ContentItem.objects.all()
+    if not can_manage_all(request.user):
+        items = items.filter(groups__in=allowed_groups(request.user))
+    item = items.filter(pk=pk).distinct().first()
+    if not item:
+        return JsonResponse({"ok": False, "error": "Dit item bestaat niet (meer) of is niet van jou."}, status=404)
+
+    old_start, new_start = timezone.localtime(old_start), timezone.localtime(new_start)
+    old_end, new_end = timezone.localtime(old_end), timezone.localtime(new_end)
+    if new_end <= new_start:
+        return JsonResponse({"ok": False, "error": "Het einde moet na het begin liggen."}, status=400)
+
+    if item.time_from or item.time_to:
+        # Dagelijks tijdvak: de nieuwe tijden gelden voor alle dagen.
+        if new_end.date() != new_start.date():
+            return JsonResponse({"ok": False, "error": "Een dagelijks tijdvak moet op één dag blijven."}, status=400)
+        item.time_from = new_start.time().replace(second=0, microsecond=0)
+        item.time_to = new_end.time().replace(second=0, microsecond=0)
+        days = (new_start.date() - old_start.date()).days
+        if days:
+            shift = timedelta(days=days)
+            item.start = item.start + shift if item.start else None
+            item.end = item.end + shift if item.end else None
+            item.weekdays = _shift_weekdays(item.weekdays, days)
+    else:
+        d_start, d_end = new_start - old_start, new_end - old_end
+        if d_start:
+            item.start = item.start + d_start if item.start else new_start
+        if d_end:
+            item.end = item.end + d_end if item.end else new_end
+    if item.start and item.end and item.end <= item.start:
+        return JsonResponse({"ok": False, "error": "Het einde moet na het begin liggen."}, status=400)
+    item.save()
+    return JsonResponse({"ok": True})

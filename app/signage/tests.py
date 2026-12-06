@@ -265,3 +265,47 @@ class MDCTests(TestCase):
         self.assertEqual([a["app_label"] for a in apps], ["signage", "planning", "auth"])
         planning = [m["object_name"] for m in apps[1]["models"]]
         self.assertEqual(planning, ["Agenda", "YesplanSettings", "YesplanZaal"])
+
+
+class AgendaVerplaatsTests(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser("plan", "p@example.org", "x"))
+
+    def post(self, item, old, new):
+        import json
+
+        return self.client.post(
+            "/beheer/agenda/verplaats/",
+            json.dumps({"id": str(item.pk), "oldStart": old[0], "oldEnd": old[1], "newStart": new[0], "newEnd": new[1]}),
+            content_type="application/json",
+        )
+
+    def test_tijdvak_verslepen(self):
+        from datetime import time as t
+
+        item = ContentItem.objects.create(title="Bar", kind="webpage", url="https://x.nl",
+                                          time_from=t(17, 0), time_to=t(19, 0), weekdays="1")
+        resp = self.post(item, ("2026-12-07T17:00:00+01:00", "2026-12-07T19:00:00+01:00"),
+                         ("2026-12-08T18:00:00+01:00", "2026-12-08T21:30:00+01:00"))
+        self.assertTrue(resp.json()["ok"])
+        item.refresh_from_db()
+        self.assertEqual((item.time_from, item.time_to, item.weekdays), (t(18, 0), t(21, 30), "2"))
+
+    def test_eenmalig_oprekken(self):
+        from datetime import datetime as dt
+
+        tz = timezone.get_current_timezone()
+        item = ContentItem.objects.create(title="Actie", kind="webpage", url="https://x.nl",
+                                          start=dt(2026, 12, 7, 14, 0, tzinfo=tz), end=dt(2026, 12, 7, 16, 0, tzinfo=tz))
+        resp = self.post(item, ("2026-12-07T14:00:00+01:00", "2026-12-07T16:00:00+01:00"),
+                         ("2026-12-07T14:00:00+01:00", "2026-12-07T17:30:00+01:00"))
+        self.assertTrue(resp.json()["ok"])
+        item.refresh_from_db()
+        self.assertEqual(timezone.localtime(item.end).hour, 17)
+        self.assertEqual(timezone.localtime(item.start).hour, 14)
+
+    def test_einde_voor_begin(self):
+        item = ContentItem.objects.create(title="X", kind="webpage", url="https://x.nl")
+        resp = self.post(item, ("2026-12-07T14:00:00+01:00", "2026-12-07T16:00:00+01:00"),
+                         ("2026-12-07T16:00:00+01:00", "2026-12-07T15:00:00+01:00"))
+        self.assertEqual(resp.status_code, 400)

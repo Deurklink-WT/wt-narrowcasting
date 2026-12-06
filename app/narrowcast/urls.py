@@ -13,6 +13,7 @@ urlpatterns = [
     path("", RedirectView.as_view(url="/beheer/", permanent=False)),
     path("beheer/agenda/", agenda.agenda, name="agenda"),
     path("beheer/agenda/data/", agenda.agenda_data, name="agenda_data"),
+    path("beheer/agenda/verplaats/", agenda.agenda_move, name="agenda_move"),
     path("beheer/", admin.site.urls),
     path("", include("signage.urls")),
 ]

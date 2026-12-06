@@ -105,3 +105,10 @@ body.login { background: var(--wt-lavendel); }
 .wt-bedien-herstart { background: var(--wt-rood) !important; }
 .wt-bedien-verversen { background: var(--wt-paars) !important; }
 .wt-bedien-hint { color: #999; font-size: 15px; cursor: help; }
+
+/* Kopjes van blokken altijd wit op paars (ook binnen #content) */
+#content fieldset.module h2, #content .module h2, #content .module caption,
+#content fieldset .fieldset-heading { color: #fff; }
+#content .module caption a { color: #fff; }
+/* In het venster boven de agenda staat de titel al in de kopbalk */
+body.popup #content > h1 { display: none; }

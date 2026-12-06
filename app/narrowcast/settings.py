@@ -90,6 +90,9 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
 ]
 
+# Beheerformulieren mogen in een venster binnen de eigen site (de agenda) openen.
+X_FRAME_OPTIONS = "SAMEORIGIN"
+
 LANGUAGE_CODE = "nl"
 # Eigen aanvullingen op de Nederlandse vertaling van Django (bijv. knoppen in de keuzelijsten).
 LOCALE_PATHS = [BASE_DIR / "locale"]
