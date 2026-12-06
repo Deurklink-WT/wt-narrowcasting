@@ -43,8 +43,8 @@ class ScreenAdmin(admin.ModelAdmin):
     actions = ["reload_players"]
     fieldsets = [
         (None, {"fields": ["name", "group", "orientation", "rotation", "is_active"]}),
-        ("Player", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
-        ("Hardware", {"fields": ["location", "model", "ip_address", "notes"]}),
+        ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
+        ("Apparaat", {"fields": ["location", "model", "ip_address", "notes"]}),
     ]
 
     @admin.display(description="status")
@@ -52,16 +52,16 @@ class ScreenAdmin(admin.ModelAdmin):
         if not obj.pk:
             return "-"
         if obj.is_online:
-            return format_html('<b style="color:#1a7f37">● online</b>')
+            return format_html('<b style="color:#1a7f37">● verbonden</b>')
         if not obj.last_seen:
             return format_html('<span style="color:#888">nog nooit verbonden</span>')
-        return format_html('<b style="color:#c62828">● offline</b>')
+        return format_html('<b style="color:#c62828">● geen verbinding</b>')
 
-    @admin.display(description="player")
+    @admin.display(description="schermpagina")
     def player_link(self, obj):
         return format_html('<a href="{}" target="_blank">openen</a>', reverse("player", args=[obj.key]))
 
-    @admin.display(description="player-adres (invullen in URL Launcher)")
+    @admin.display(description="webadres van het scherm (invullen in URL Launcher op het scherm)")
     def player_url(self, obj):
         if not obj.pk:
             return "Verschijnt na opslaan."
@@ -72,7 +72,7 @@ class ScreenAdmin(admin.ModelAdmin):
         self.request = request
         return super().get_form(request, obj, **kwargs)
 
-    @admin.action(description="Player opnieuw laden (scherm ververst binnen 1 minuut)")
+    @admin.action(description="Scherm opnieuw laden (ververst binnen 1 minuut)")
     def reload_players(self, request, queryset):
         for screen in queryset:
             screen.request_reload()
@@ -150,7 +150,7 @@ class ContentItemAdmin(admin.ModelAdmin):
         ),
         ("Waar", {"fields": ["groups", "screens"]}),
         ("Wanneer", {"fields": ["start", "end", "weekdays", "time_from", "time_to", "order"]}),
-        ("Info", {"fields": ["created_by", "created", "modified"], "classes": ["collapse"]}),
+        ("Gegevens", {"fields": ["created_by", "created", "modified"], "classes": ["collapse"]}),
     ]
 
     class Media:
@@ -279,7 +279,7 @@ class YesplanSettingsAdmin(admin.ModelAdmin):
     @admin.display(description="status")
     def status(self, obj):
         if obj.demo_mode:
-            return "Demo-modus: de schermen tonen voorbeelddata."
+            return "Voorbeeldmodus: de schermen tonen voorbeeldgegevens."
         if obj.last_error:
             return format_html('<b style="color:#c62828">{}</b>', obj.last_error)
         if obj.last_success:
@@ -289,7 +289,7 @@ class YesplanSettingsAdmin(admin.ModelAdmin):
     @admin.display(description="hulp")
     def help_links(self, obj):
         return format_html(
-            '<a href="{}" target="_blank">Dagoverzicht als data bekijken</a> · '
+            '<a href="{}" target="_blank">Dagoverzicht als ruwe gegevens bekijken</a> · '
             '<a href="{}" target="_blank">Yesplan-velden zoeken</a>',
             reverse("api_dayoverview"),
             reverse("yesplan_explore"),

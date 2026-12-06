@@ -29,10 +29,10 @@ class ScreenGroup(models.Model):
     description = models.CharField("omschrijving", max_length=255, blank=True)
     editor_groups = models.ManyToManyField(
         Group,
-        verbose_name="afdelingen die content mogen plaatsen",
+        verbose_name="afdelingen die inhoud mogen plaatsen",
         blank=True,
         help_text=(
-            "Gebruikers in deze afdelingen (bijv. Horeca) mogen content op deze schermgroep zetten. "
+            "Gebruikers in deze afdelingen (bijv. Horeca) mogen inhoud op deze schermgroep zetten. "
             "Techniek en Marketing mogen dat altijd."
         ),
     )
@@ -53,11 +53,11 @@ def _new_key():
 class Screen(models.Model):
     name = models.CharField("naam", max_length=100)
     key = models.SlugField(
-        "player-code",
+        "schermcode",
         max_length=60,
         unique=True,
         blank=True,
-        help_text="Komt in het webadres van de player, bijv. /player/artiesteningang/. Laat leeg om automatisch te maken.",
+        help_text="Komt in het webadres van het scherm, bijv. /player/artiesteningang/. Laat leeg om automatisch te maken.",
     )
     group = models.ForeignKey(
         ScreenGroup,
@@ -77,15 +77,15 @@ class Screen(models.Model):
     location = models.CharField("locatie", max_length=150, blank=True)
     model = models.CharField("type scherm", max_length=60, blank=True, help_text="Bijv. Samsung QB43C")
     ip_address = models.GenericIPAddressField(
-        "vast IP-adres", null=True, blank=True, help_text="Voor later: aan/uit en herstart via MDC (poort 1515)."
+        "vast IP-adres", null=True, blank=True, help_text="Voor later: aan/uit zetten en herstarten via het netwerk (Samsung MDC, poort 1515)."
     )
     notes = models.TextField("notities", blank=True)
     is_active = models.BooleanField("actief", default=True)
 
-    # Wordt door de player bijgehouden
+    # Wordt door de schermpagina bijgehouden
     last_seen = models.DateTimeField("laatst gezien", null=True, blank=True, editable=False)
-    last_ip = models.GenericIPAddressField("laatste IP", null=True, blank=True, editable=False)
-    last_user_agent = models.CharField("browser", max_length=300, blank=True, editable=False)
+    last_ip = models.GenericIPAddressField("laatste IP-adres", null=True, blank=True, editable=False)
+    last_user_agent = models.CharField("webbrowser van het scherm", max_length=300, blank=True, editable=False)
     reload_token = models.CharField(max_length=16, default=_new_key, editable=False)
 
     class Meta:
@@ -188,10 +188,10 @@ class ContentItem(models.Model):
     modified = models.DateTimeField("gewijzigd", auto_now=True)
 
     class Meta:
-        verbose_name = "content-item"
-        verbose_name_plural = "content"
+        verbose_name = "inhoud"
+        verbose_name_plural = "inhoud"
         ordering = ["order", "title"]
-        permissions = [("manage_all_content", "Mag content op alle schermgroepen plaatsen")]
+        permissions = [("manage_all_content", "Mag inhoud op alle schermgroepen plaatsen")]
 
     def __str__(self):
         return self.title
@@ -220,28 +220,28 @@ class YesplanSettings(models.Model):
     """Eén rij met de instellingen voor de Yesplan-koppeling."""
 
     demo_mode = models.BooleanField(
-        "demo-modus",
+        "voorbeeldmodus",
         default=True,
-        help_text="Aan = voorbeelddata tonen in plaats van Yesplan. Zet uit zodra de API-sleutel is ingevuld.",
+        help_text="Aan = voorbeeldgegevens tonen in plaats van Yesplan. Zet uit zodra de koppelsleutel is ingevuld.",
     )
     base_url = models.URLField(
         "Yesplan-adres", blank=True, help_text="Bijv. https://wilminktheater.yesplan.nl (zonder /api)"
     )
-    api_key = models.CharField("API-sleutel", max_length=200, blank=True)
+    api_key = models.CharField("koppelsleutel (API-sleutel)", max_length=200, blank=True)
     start_field = models.CharField(
         "veld aanvang",
         max_length=100,
         default="defaultschedulestarttime",
-        help_text="Eventveld voor de aanvangstijd. Valt terug op 'starttime' als het leeg is.",
+        help_text="Veldnaam in Yesplan voor de aanvangstijd. Valt terug op 'starttime' als het leeg is.",
     )
     end_field = models.CharField(
-        "veld einde", max_length=100, default="defaultscheduleendtime", help_text="Valt terug op 'endtime'."
+        "veld einde", max_length=100, default="defaultscheduleendtime", help_text="Veldnaam in Yesplan voor de eindtijd. Valt terug op 'endtime'."
     )
     doors_keyword = models.CharField(
-        "sleutelwoord zaal open", max_length=100, blank=True, help_text="Custom-data-sleutelwoord in Yesplan."
+        "sleutelwoord zaal open", max_length=100, blank=True, help_text="Sleutelwoord van het eigen veld in Yesplan."
     )
     pause_end_keyword = models.CharField(
-        "sleutelwoord einde pauze", max_length=100, blank=True, help_text="Custom-data-sleutelwoord in Yesplan."
+        "sleutelwoord einde pauze", max_length=100, blank=True, help_text="Sleutelwoord van het eigen veld in Yesplan."
     )
     extra_keyword = models.CharField(
         "sleutelwoord extra regel", max_length=100, blank=True, help_text="Optioneel, bijv. gezelschap of opmerking."
@@ -252,13 +252,13 @@ class YesplanSettings(models.Model):
         help_text="Eén zaalnaam per regel. Leeg = alle zalen. Een deel van de naam is genoeg.",
     )
     exclude_words = models.TextField(
-        "events met deze woorden overslaan",
+        "evenementen met deze woorden overslaan",
         blank=True,
         default="opbouw\nafbouw\nrepetitie",
-        help_text="Eén woord per regel, kijkt naar de eventnaam.",
+        help_text="Eén woord per regel, kijkt naar de naam van het evenement.",
     )
     exclude_statuses = models.TextField(
-        "events met deze status overslaan",
+        "evenementen met deze status overslaan",
         blank=True,
         default="optie\ngeannuleerd",
         help_text="Eén status per regel.",
@@ -268,7 +268,7 @@ class YesplanSettings(models.Model):
 
     last_success = models.DateTimeField("laatst gelukt", null=True, blank=True, editable=False)
     last_error = models.TextField("laatste foutmelding", blank=True, editable=False)
-    last_data = models.JSONField("laatste data", null=True, blank=True, editable=False)
+    last_data = models.JSONField("laatst opgehaalde gegevens", null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "Yesplan-instellingen"
