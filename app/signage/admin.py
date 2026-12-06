@@ -3,11 +3,11 @@ from pathlib import Path
 from django import forms
 from django.contrib import admin, messages
 from django.http import HttpResponseRedirect
-from django.urls import reverse
+from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
-from .models import WEEKDAY_CHOICES, ContentItem, Screen, ScreenGroup, YesplanSettings
+from .models import WEEKDAY_CHOICES, ContentItem, Screen, ScreenGroup, YesplanSettings, YesplanZaal
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 VIDEO_EXT = {".mp4", ".m4v", ".webm"}
@@ -23,11 +23,59 @@ def allowed_groups(user):
     return ScreenGroup.objects.filter(editor_groups__in=user.groups.all()).distinct()
 
 
+class ZaalKeuzeMixin:
+    """Alleen de zalen tonen die 'tonen in keuzelijsten' aan hebben (plus de al gekozen zalen)."""
+
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        if db_field.name == "zalen":
+            kwargs["queryset"] = YesplanZaal.objects.filter(is_active=True)
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+
+@admin.register(YesplanZaal)
+class YesplanZaalAdmin(admin.ModelAdmin):
+    list_display = ["display_name", "code", "description", "is_active", "gebruikt_op"]
+    list_display_links = ["code"]
+    list_editable = ["display_name", "is_active"]
+    list_filter = ["is_active"]
+    search_fields = ["display_name", "code", "description"]
+    readonly_fields = ["yesplan_id", "code", "description"]
+    fields = ["display_name", "is_active", "code", "description", "yesplan_id"]
+    change_list_template = "admin/signage/yesplanzaal/change_list.html"
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description="gekoppeld aan")
+    def gebruikt_op(self, obj):
+        names = [g.name for g in obj.screen_groups.all()] + [s.name for s in obj.screens.all()]
+        return ", ".join(names) or "-"
+
+    def get_urls(self):
+        return [
+            path("ophalen/", self.admin_site.admin_view(self.ophalen), name="signage_yesplanzaal_ophalen")
+        ] + super().get_urls()
+
+    def ophalen(self, request):
+        from . import yesplan
+
+        try:
+            new, total = yesplan.sync_zalen()
+            self.message_user(request, f"{total} zalen opgehaald uit Yesplan, waarvan {new} nieuw.", messages.SUCCESS)
+        except yesplan.YesplanError as exc:
+            self.message_user(request, str(exc), messages.ERROR)
+        return HttpResponseRedirect(reverse("admin:signage_yesplanzaal_changelist"))
+
+
 @admin.register(ScreenGroup)
-class ScreenGroupAdmin(admin.ModelAdmin):
-    list_display = ["name", "description", "screen_count"]
-    filter_horizontal = ["editor_groups"]
+class ScreenGroupAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
+    list_display = ["name", "description", "screen_count", "agenda"]
+    filter_horizontal = ["editor_groups", "zalen"]
     search_fields = ["name"]
+
+    @admin.display(description="agenda")
+    def agenda(self, obj):
+        return ", ".join(str(z) for z in obj.zalen.all()) or "alle zalen"
 
     @admin.display(description="schermen")
     def screen_count(self, obj):
@@ -35,17 +83,35 @@ class ScreenGroupAdmin(admin.ModelAdmin):
 
 
 @admin.register(Screen)
-class ScreenAdmin(admin.ModelAdmin):
-    list_display = ["name", "group", "orientation", "status", "last_seen", "last_ip", "player_link"]
+class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
+    list_display = ["name", "group", "orientation", "agenda", "status", "last_seen", "last_ip", "player_link"]
+    filter_horizontal = ["zalen"]
     list_filter = ["group", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
     readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent"]
     actions = ["reload_players"]
     fieldsets = [
         (None, {"fields": ["name", "group", "orientation", "rotation", "is_active"]}),
+        (
+            "Agenda (dagoverzicht uit Yesplan)",
+            {
+                "fields": ["zalen"],
+                "description": "Kies de zalen waarvan dit scherm de voorstellingen toont. "
+                "Staat je zaal er niet bij? Klik bij Yesplan-zalen op 'Zalen ophalen uit Yesplan'.",
+            },
+        ),
         ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
         ("Apparaat", {"fields": ["location", "model", "ip_address", "notes"]}),
     ]
+
+    @admin.display(description="agenda")
+    def agenda(self, obj):
+        own = list(obj.zalen.all())
+        if own:
+            return ", ".join(str(z) for z in own)
+        if obj.group_id and obj.group.zalen.exists():
+            return "zoals groep"
+        return "alle zalen"
 
     @admin.display(description="status")
     def status(self, obj):

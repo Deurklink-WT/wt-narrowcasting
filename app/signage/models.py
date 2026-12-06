@@ -24,6 +24,40 @@ WEEKDAY_CHOICES = [
 ONLINE_AFTER = timedelta(minutes=3)
 
 
+class YesplanZaal(models.Model):
+    """Een zaal (locatie) uit Yesplan. Wordt opgehaald uit Yesplan, de schermnaam kun je zelf aanpassen."""
+
+    yesplan_id = models.CharField("Yesplan-nummer", max_length=60, unique=True)
+    code = models.CharField("code in Yesplan", max_length=100, blank=True)
+    description = models.CharField("omschrijving in Yesplan", max_length=255, blank=True)
+    display_name = models.CharField(
+        "naam op het scherm", max_length=100, blank=True, help_text="Zo staat de zaal in het dagoverzicht."
+    )
+    is_active = models.BooleanField(
+        "tonen in keuzelijsten", default=True, help_text="Uitzetten voor kleedkamers, vergaderruimtes en dergelijke."
+    )
+
+    class Meta:
+        verbose_name = "Yesplan-zaal"
+        verbose_name_plural = "Yesplan-zalen"
+        ordering = ["display_name", "code"]
+
+    def __str__(self):
+        return self.display_name or self.description or self.code or self.yesplan_id
+
+    @staticmethod
+    def default_display_name(code, description):
+        if description:
+            return description.split(" - ", 1)[-1].strip()
+        return code
+
+
+ZAAL_HELP = (
+    "Het dagoverzicht op dit scherm toont alleen voorstellingen in deze zalen. "
+    "Leeg = de zalen van de schermgroep, en als die ook leeg is: alle zalen."
+)
+
+
 class ScreenGroup(models.Model):
     name = models.CharField("naam", max_length=100, unique=True)
     description = models.CharField("omschrijving", max_length=255, blank=True)
@@ -35,6 +69,13 @@ class ScreenGroup(models.Model):
             "Gebruikers in deze afdelingen (bijv. Horeca) mogen inhoud op deze schermgroep zetten. "
             "Techniek en Marketing mogen dat altijd."
         ),
+    )
+    zalen = models.ManyToManyField(
+        YesplanZaal,
+        verbose_name="agenda: Yesplan-zalen",
+        blank=True,
+        related_name="screen_groups",
+        help_text="Het dagoverzicht op de schermen in deze groep toont alleen voorstellingen in deze zalen. Leeg = alle zalen.",
     )
 
     class Meta:
@@ -81,6 +122,9 @@ class Screen(models.Model):
     )
     notes = models.TextField("notities", blank=True)
     is_active = models.BooleanField("actief", default=True)
+    zalen = models.ManyToManyField(
+        YesplanZaal, verbose_name="agenda: Yesplan-zalen", blank=True, related_name="screens", help_text=ZAAL_HELP
+    )
 
     # Wordt door de schermpagina bijgehouden
     last_seen = models.DateTimeField("laatst gezien", null=True, blank=True, editable=False)
@@ -110,6 +154,15 @@ class Screen(models.Model):
     @property
     def is_online(self):
         return bool(self.last_seen and timezone.now() - self.last_seen < ONLINE_AFTER)
+
+    def agenda_zalen(self):
+        """De zalen voor het dagoverzicht op dit scherm. Leeg = alle zalen."""
+        own = list(self.zalen.all())
+        if own:
+            return own
+        if self.group_id:
+            return list(self.group.zalen.all())
+        return []
 
     def request_reload(self):
         self.reload_token = _new_key()

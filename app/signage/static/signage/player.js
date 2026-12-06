@@ -389,7 +389,7 @@
 
   function refreshOverview() {
     if (!needsOverview()) { return; }
-    getJSON('/api/dagoverzicht/', function (data) {
+    getJSON('/api/dagoverzicht/' + (cfg.screen.key ? '?scherm=' + encodeURIComponent(cfg.screen.key) : ''), function (data) {
       state.overview = data;
       save('overview', data);
     });

@@ -161,7 +161,12 @@ def api_preview(request, pk):
 
 @never_cache
 def api_dayoverview(request):
-    return JsonResponse(yesplan.day_overview())
+    data = yesplan.day_overview()
+    key = request.GET.get("scherm")
+    if key:
+        screen = Screen.objects.filter(key=key).select_related("group").first()
+        data = yesplan.filter_for_screen(data, screen)
+    return JsonResponse(data)
 
 
 @staff_member_required

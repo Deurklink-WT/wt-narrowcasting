@@ -134,3 +134,43 @@ class RoleTests(TestCase):
         resp = self.client.get("/beheer/signage/contentitem/")
         self.assertContains(resp, "Menukaart")
         self.assertNotContains(resp, "Promo")
+
+
+class AgendaZalenTests(TestCase):
+    def setUp(self):
+        from .models import YesplanZaal
+
+        self.pay = YesplanZaal.objects.create(yesplan_id="1", code="WTPY", display_name="PAY. Zaal")
+        self.mcgz = YesplanZaal.objects.create(yesplan_id="2", code="MCGZ", display_name="Grote Zaal")
+        self.group = ScreenGroup.objects.create(name="Wilminktheater")
+        self.screen = Screen.objects.create(name="Artiesteningang", group=self.group)
+        self.data = {
+            "events": [
+                {"name": "Sherlock", "location": "PAY. Zaal", "location_ids": ["1"]},
+                {"name": "Requiem", "location": "Grote Zaal", "location_ids": ["2"]},
+            ]
+        }
+
+    def names(self):
+        from . import yesplan
+
+        self.screen.refresh_from_db()
+        return [e["name"] for e in yesplan.filter_for_screen(self.data, self.screen)["events"]]
+
+    def test_geen_zalen_toont_alles(self):
+        self.assertEqual(self.names(), ["Sherlock", "Requiem"])
+
+    def test_zalen_van_groep(self):
+        self.group.zalen.set([self.mcgz])
+        self.assertEqual(self.names(), ["Requiem"])
+
+    def test_scherm_gaat_voor_groep(self):
+        self.group.zalen.set([self.mcgz])
+        self.screen.zalen.set([self.pay])
+        self.assertEqual(self.names(), ["Sherlock"])
+
+    def test_standaard_schermnaam(self):
+        from .models import YesplanZaal
+
+        self.assertEqual(YesplanZaal.default_display_name("WTUZ", "Wilminktheater - Urenco Zaal"), "Urenco Zaal")
+        self.assertEqual(YesplanZaal.default_display_name("DKW", ""), "DKW")

@@ -12,7 +12,7 @@ import requests
 from django.core.cache import cache
 from django.utils import timezone
 
-from .models import YesplanSettings
+from .models import YesplanSettings, YesplanZaal
 
 log = logging.getLogger(__name__)
 CACHE_KEY = "yesplan-dagoverzicht"
@@ -120,6 +120,60 @@ def fetch_customdata(cfg, event_id, keywords):
     return items
 
 
+def _base(cfg):
+    base = cfg.base_url.rstrip("/")
+    return base[:-4] if base.endswith("/api") else base
+
+
+def sync_zalen(cfg=None):
+    """Haalt alle locaties uit Yesplan op en zet ze in de lijst met zalen. Geeft (nieuw, totaal) terug."""
+    cfg = cfg or YesplanSettings.load()
+    if not (cfg.base_url and cfg.api_key):
+        raise YesplanError("Vul eerst het Yesplan-adres en de API-sleutel in bij Yesplan-instellingen.")
+    url, locations, pages = f"{_base(cfg)}/api/locations", [], 0
+    while url and pages < 20:
+        data = _get(url, {}, cfg.api_key)
+        if isinstance(data, list):
+            locations.extend(data)
+            break
+        locations.extend(data.get("data", []))
+        url = (data.get("pagination") or {}).get("next")
+        pages += 1
+    new = 0
+    for loc in locations:
+        if loc.get("id"):
+            new += _remember_zaal(loc.get("id"), loc.get("name") or "", loc.get("description") or "")
+    return new, len(locations)
+
+
+def _remember_zaal(yesplan_id, code, description=""):
+    """Legt een zaal vast. Een zelf aangepaste schermnaam blijft staan. Geeft 1 terug als hij nieuw is."""
+    zaal, created = YesplanZaal.objects.get_or_create(
+        yesplan_id=str(yesplan_id),
+        defaults={
+            "code": code,
+            "description": description,
+            "display_name": YesplanZaal.default_display_name(code, description),
+        },
+    )
+    if not created:
+        changed = False
+        if code and zaal.code != code:
+            zaal.code, changed = code, True
+        if description and zaal.description != description:
+            zaal.description, changed = description, True
+        if changed:
+            zaal.save(update_fields=["code", "description"])
+    return int(created)
+
+
+def _location_names(event, names):
+    out = []
+    for loc in event.get("locations") or []:
+        out.append(names.get(str(loc.get("id"))) or loc.get("name") or "")
+    return ", ".join(n for n in out if n)
+
+
 def _keep(cfg, event):
     name = (event.get("name") or "").lower()
     if any(word in name for word in cfg.exclude_word_list()):
@@ -136,8 +190,17 @@ def _keep(cfg, event):
 
 def build_from_yesplan(cfg, day):
     keywords = [k for k in (cfg.doors_keyword, cfg.pause_end_keyword, cfg.extra_keyword) if k]
+    raw = fetch_raw_events(cfg, day)
+    # Onbekende zalen meteen vastleggen, zodat ze in de keuzelijsten staan.
+    known = set(YesplanZaal.objects.values_list("yesplan_id", flat=True))
+    for ev in raw:
+        for loc in ev.get("locations") or []:
+            if loc.get("id") and str(loc["id"]) not in known:
+                _remember_zaal(loc["id"], loc.get("name") or "")
+                known.add(str(loc["id"]))
+    names = {z.yesplan_id: str(z) for z in YesplanZaal.objects.all()}
     result = []
-    for ev in fetch_raw_events(cfg, day):
+    for ev in raw:
         if not _keep(cfg, ev):
             continue
         custom = {}
@@ -151,7 +214,8 @@ def build_from_yesplan(cfg, day):
         result.append(
             {
                 "name": ev.get("name") or "",
-                "location": ", ".join(l.get("name", "") for l in ev.get("locations") or []),
+                "location": _location_names(ev, names),
+                "location_ids": [str(l.get("id")) for l in ev.get("locations") or [] if l.get("id")],
                 "start": _iso(start),
                 "start_text": _hhmm(start),
                 "end": _iso(end),
@@ -180,6 +244,7 @@ def demo_events(day):
             "doors_text": "%02d:%02d" % doors if doors else "",
             "pause_end_text": "%02d:%02d" % pause if pause else "",
             "extra": extra,
+            "location_ids": [],
         }
 
     return [
@@ -230,6 +295,22 @@ def day_overview(force=False):
         # Kort cachen zodat Yesplan niet bestookt wordt tijdens een storing.
         cache.set(cache_key, data, timeout=60)
         return data
+
+
+def filter_for_screen(data, screen):
+    """Alleen de voorstellingen in de zalen die aan dit scherm (of zijn groep) gekoppeld zijn."""
+    zalen = screen.agenda_zalen() if screen else []
+    if not zalen:
+        return data
+    ids = {z.yesplan_id for z in zalen}
+    names = {n.lower() for z in zalen for n in (z.display_name, z.code) if n}
+    events = [
+        e
+        for e in data.get("events", [])
+        if ids.intersection(e.get("location_ids") or [])
+        or any(part.strip().lower() in names for part in (e.get("location") or "").split(","))
+    ]
+    return {**data, "events": events}
 
 
 def explore(day=None):
