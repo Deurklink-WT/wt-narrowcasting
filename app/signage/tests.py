@@ -218,3 +218,11 @@ class AgendaTests(TestCase):
         resp = self.client.get("/beheer/signage/contentitem/add/", {"start": "2026-12-07 18:00", "groups": self.group.pk})
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'value="18:00:00"')
+
+
+class MenuTests(TestCase):
+    def test_agenda_in_menu(self):
+        user = User.objects.create_superuser("menu", "m@example.org", "x")
+        self.client.force_login(user)
+        for url in ("/beheer/", "/beheer/agenda/", "/beheer/signage/screen/"):
+            self.assertContains(self.client.get(url), "app-planning")

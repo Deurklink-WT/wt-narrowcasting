@@ -384,3 +384,36 @@ class YesplanSettingsAdmin(admin.ModelAdmin):
         from django.core.cache import cache
 
         cache.clear()
+
+
+# ---- Agenda als eerste onderdeel in het menu links en op de startpagina ----
+_standaard_app_list = admin.site.get_app_list
+
+
+def _app_list_met_agenda(request, app_label=None):
+    apps = _standaard_app_list(request, app_label)
+    if app_label is None and request.user.is_active and request.user.is_staff:
+        url = reverse("agenda")
+        apps.insert(
+            0,
+            {
+                "name": "Planning",
+                "app_label": "planning",
+                "app_url": url,
+                "has_module_perms": True,
+                "models": [
+                    {
+                        "name": "Agenda",
+                        "object_name": "Agenda",
+                        "perms": {"view": True},
+                        "admin_url": url,
+                        "add_url": None,
+                        "view_only": True,
+                    }
+                ],
+            },
+        )
+    return apps
+
+
+admin.site.get_app_list = _app_list_met_agenda
