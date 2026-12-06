@@ -1,0 +1,302 @@
+from pathlib import Path
+
+from django import forms
+from django.contrib import admin, messages
+from django.http import HttpResponseRedirect
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import format_html
+
+from .models import WEEKDAY_CHOICES, ContentItem, Screen, ScreenGroup, YesplanSettings
+
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+VIDEO_EXT = {".mp4", ".m4v", ".webm"}
+
+
+def can_manage_all(user):
+    return user.is_superuser or user.has_perm("signage.manage_all_content")
+
+
+def allowed_groups(user):
+    if can_manage_all(user):
+        return ScreenGroup.objects.all()
+    return ScreenGroup.objects.filter(editor_groups__in=user.groups.all()).distinct()
+
+
+@admin.register(ScreenGroup)
+class ScreenGroupAdmin(admin.ModelAdmin):
+    list_display = ["name", "description", "screen_count"]
+    filter_horizontal = ["editor_groups"]
+    search_fields = ["name"]
+
+    @admin.display(description="schermen")
+    def screen_count(self, obj):
+        return obj.screens.count()
+
+
+@admin.register(Screen)
+class ScreenAdmin(admin.ModelAdmin):
+    list_display = ["name", "group", "orientation", "status", "last_seen", "last_ip", "player_link"]
+    list_filter = ["group", "orientation", "is_active"]
+    search_fields = ["name", "location", "key"]
+    readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent"]
+    actions = ["reload_players"]
+    fieldsets = [
+        (None, {"fields": ["name", "group", "orientation", "rotation", "is_active"]}),
+        ("Player", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
+        ("Hardware", {"fields": ["location", "model", "ip_address", "notes"]}),
+    ]
+
+    @admin.display(description="status")
+    def status(self, obj):
+        if not obj.pk:
+            return "-"
+        if obj.is_online:
+            return format_html('<b style="color:#1a7f37">● online</b>')
+        if not obj.last_seen:
+            return format_html('<span style="color:#888">nog nooit verbonden</span>')
+        return format_html('<b style="color:#c62828">● offline</b>')
+
+    @admin.display(description="player")
+    def player_link(self, obj):
+        return format_html('<a href="{}" target="_blank">openen</a>', reverse("player", args=[obj.key]))
+
+    @admin.display(description="player-adres (invullen in URL Launcher)")
+    def player_url(self, obj):
+        if not obj.pk:
+            return "Verschijnt na opslaan."
+        url = self.request.build_absolute_uri(reverse("player", args=[obj.key]))
+        return format_html('<a href="{0}" target="_blank"><code>{0}</code></a>', url)
+
+    def get_form(self, request, obj=None, **kwargs):
+        self.request = request
+        return super().get_form(request, obj, **kwargs)
+
+    @admin.action(description="Player opnieuw laden (scherm ververst binnen 1 minuut)")
+    def reload_players(self, request, queryset):
+        for screen in queryset:
+            screen.request_reload()
+        self.message_user(request, f"{queryset.count()} scherm(en) krijgen binnen een minuut een verse pagina.")
+
+
+class ContentItemForm(forms.ModelForm):
+    weekdays = forms.MultipleChoiceField(
+        label="dagen",
+        choices=WEEKDAY_CHOICES,
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        initial=[c[0] for c in WEEKDAY_CHOICES],
+        help_text="Niets aangevinkt = elke dag.",
+    )
+
+    class Meta:
+        model = ContentItem
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.pk:
+            self.initial["weekdays"] = list(self.instance.weekdays or "1234567")
+
+    def clean_weekdays(self):
+        days = "".join(sorted(self.cleaned_data.get("weekdays") or []))
+        return days or "1234567"
+
+    def clean(self):
+        data = super().clean()
+        kind = data.get("kind")
+        upload = data.get("file")
+        ext = Path(upload.name).suffix.lower() if upload else ""
+        if kind == ContentItem.KIND_IMAGE:
+            if not upload:
+                self.add_error("file", "Kies een afbeelding.")
+            elif ext not in IMAGE_EXT:
+                self.add_error("file", "Gebruik JPG of PNG.")
+        if kind == ContentItem.KIND_VIDEO:
+            if not upload:
+                self.add_error("file", "Kies een video.")
+            elif ext not in VIDEO_EXT:
+                self.add_error("file", "Gebruik MP4 (H.264).")
+        if kind == ContentItem.KIND_TEMPLATE:
+            if upload and ext not in IMAGE_EXT:
+                self.add_error("file", "De foto bij een sjabloon moet een JPG of PNG zijn.")
+            if not data.get("heading"):
+                self.add_error("heading", "Een sjabloon heeft minimaal een kop nodig.")
+        if kind == ContentItem.KIND_WEBPAGE and not data.get("url"):
+            self.add_error("url", "Vul het webadres in.")
+        start, end = data.get("start"), data.get("end")
+        if start and end and end < start:
+            self.add_error("end", "De einddatum ligt voor de startdatum.")
+        return data
+
+
+@admin.register(ContentItem)
+class ContentItemAdmin(admin.ModelAdmin):
+    form = ContentItemForm
+    list_display = ["thumb", "title", "kind", "status_badge", "planning", "target", "order", "is_active"]
+    list_display_links = ["thumb", "title"]
+    list_editable = ["order", "is_active"]
+    list_filter = ["kind", "is_active", "groups"]
+    search_fields = ["title", "heading"]
+    filter_horizontal = ["groups", "screens"]
+    readonly_fields = ["preview_links", "created_by", "created", "modified"]
+    actions = ["duplicate"]
+    fieldsets = [
+        (None, {"fields": ["title", "kind", "is_active", "preview_links"]}),
+        ("Inhoud", {"fields": ["file", "url", "duration", "orientation"]}),
+        (
+            "Sjabloon (alleen bij soort huisstijl-sjabloon)",
+            {"fields": ["kicker", "heading", "subheading", "info_rows"], "classes": ["collapse"]},
+        ),
+        ("Waar", {"fields": ["groups", "screens"]}),
+        ("Wanneer", {"fields": ["start", "end", "weekdays", "time_from", "time_to", "order"]}),
+        ("Info", {"fields": ["created_by", "created", "modified"], "classes": ["collapse"]}),
+    ]
+
+    class Media:
+        js = ["signage/admin-content.js"]
+
+    # ---- kolommen ----
+    @admin.display(description="")
+    def thumb(self, obj):
+        if obj.file and obj.kind in (ContentItem.KIND_IMAGE, ContentItem.KIND_TEMPLATE):
+            return format_html('<img src="{}" style="height:48px;max-width:80px;object-fit:cover">', obj.file.url)
+        icons = {"video": "🎬", "webpage": "🌐", "dayoverview": "📅", "template": "🟪"}
+        return icons.get(obj.kind, "")
+
+    @admin.display(description="status")
+    def status_badge(self, obj):
+        colors = {"loopt": "#1a7f37", "gepland": "#b26a00", "verlopen": "#888", "uit": "#888"}
+        s = obj.status_text()
+        return format_html('<b style="color:{}">{}</b>', colors[s], s)
+
+    @admin.display(description="planning")
+    def planning(self, obj):
+        parts = []
+        fmt = "%d-%m-%Y %H:%M"
+        if obj.start:
+            parts.append("vanaf " + timezone.localtime(obj.start).strftime(fmt))
+        if obj.end:
+            parts.append("t/m " + timezone.localtime(obj.end).strftime(fmt))
+        if obj.weekdays and obj.weekdays != "1234567":
+            names = dict(WEEKDAY_CHOICES)
+            parts.append(" ".join(names[d] for d in obj.weekdays))
+        if obj.time_from or obj.time_to:
+            f = obj.time_from.strftime("%H:%M") if obj.time_from else "00:00"
+            t = obj.time_to.strftime("%H:%M") if obj.time_to else "24:00"
+            parts.append(f"{f}–{t}")
+        return ", ".join(parts) or "altijd"
+
+    @admin.display(description="op")
+    def target(self, obj):
+        names = [g.name for g in obj.groups.all()] + [s.name for s in obj.screens.all()]
+        return ", ".join(names) or format_html('<span style="color:#c62828">nergens</span>')
+
+    @admin.display(description="voorbeeld")
+    def preview_links(self, obj):
+        if not obj.pk:
+            return "Na opslaan kun je hier een voorbeeld openen."
+        url = reverse("preview", args=[obj.pk])
+        return format_html(
+            '<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
+            '<a href="{0}?orientation=landscape" target="_blank">liggend</a>',
+            url,
+        )
+
+    # ---- rechten per afdeling ----
+    def get_queryset(self, request):
+        qs = super().get_queryset(request).prefetch_related("groups", "screens")
+        if can_manage_all(request.user):
+            return qs
+        return qs.filter(groups__in=allowed_groups(request.user)).distinct()
+
+    def get_fieldsets(self, request, obj=None):
+        fs = super().get_fieldsets(request, obj)
+        if can_manage_all(request.user):
+            return fs
+        out = []
+        for name, opts in fs:
+            fields = [f for f in opts["fields"] if f != "screens"]
+            out.append((name, {**opts, "fields": fields}))
+        return out
+
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        if db_field.name == "groups":
+            kwargs["queryset"] = allowed_groups(request.user)
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        if not can_manage_all(request.user) and "groups" in form.base_fields:
+            form.base_fields["groups"].required = True
+        return form
+
+    def save_model(self, request, obj, form, change):
+        if not obj.created_by_id:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+
+    @admin.action(description="Kopie maken")
+    def duplicate(self, request, queryset):
+        for item in queryset:
+            groups, screens = list(item.groups.all()), list(item.screens.all())
+            item.pk = None
+            item.title = f"{item.title} (kopie)"
+            item.is_active = False
+            item.created_by = request.user
+            item.save()
+            item.groups.set(groups)
+            item.screens.set(screens)
+        self.message_user(request, "Kopie gemaakt (staat nog uit).", messages.SUCCESS)
+
+
+@admin.register(YesplanSettings)
+class YesplanSettingsAdmin(admin.ModelAdmin):
+    readonly_fields = ["status", "help_links"]
+    fieldsets = [
+        ("Status", {"fields": ["status", "help_links"]}),
+        ("Verbinding", {"fields": ["demo_mode", "base_url", "api_key", "cache_minutes"]}),
+        (
+            "Welke velden",
+            {
+                "fields": ["start_field", "end_field", "doors_keyword", "pause_end_keyword", "extra_keyword"],
+                "description": "Weet je de namen niet? Open 'Yesplan-velden zoeken' hierboven nadat de sleutel is ingevuld.",
+            },
+        ),
+        ("Filters en weergave", {"fields": ["title", "include_locations", "exclude_words", "exclude_statuses"]}),
+    ]
+
+    def has_add_permission(self, request):
+        return super().has_add_permission(request) and not YesplanSettings.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        obj = YesplanSettings.load()
+        return HttpResponseRedirect(reverse("admin:signage_yesplansettings_change", args=[obj.pk]))
+
+    @admin.display(description="status")
+    def status(self, obj):
+        if obj.demo_mode:
+            return "Demo-modus: de schermen tonen voorbeelddata."
+        if obj.last_error:
+            return format_html('<b style="color:#c62828">{}</b>', obj.last_error)
+        if obj.last_success:
+            return "Laatst gelukt: " + timezone.localtime(obj.last_success).strftime("%d-%m-%Y %H:%M")
+        return "Nog niet opgehaald."
+
+    @admin.display(description="hulp")
+    def help_links(self, obj):
+        return format_html(
+            '<a href="{}" target="_blank">Dagoverzicht als data bekijken</a> · '
+            '<a href="{}" target="_blank">Yesplan-velden zoeken</a>',
+            reverse("api_dayoverview"),
+            reverse("yesplan_explore"),
+        )
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        from django.core.cache import cache
+
+        cache.clear()

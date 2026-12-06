@@ -1,0 +1,300 @@
+import secrets
+from datetime import timedelta
+
+from django.contrib.auth.models import Group
+from django.db import models
+from django.utils import timezone
+from django.utils.text import slugify
+
+ORIENTATION_CHOICES = [
+    ("portrait", "Staand (1080 × 1920)"),
+    ("landscape", "Liggend (1920 × 1080)"),
+]
+
+WEEKDAY_CHOICES = [
+    ("1", "ma"),
+    ("2", "di"),
+    ("3", "wo"),
+    ("4", "do"),
+    ("5", "vr"),
+    ("6", "za"),
+    ("7", "zo"),
+]
+
+ONLINE_AFTER = timedelta(minutes=3)
+
+
+class ScreenGroup(models.Model):
+    name = models.CharField("naam", max_length=100, unique=True)
+    description = models.CharField("omschrijving", max_length=255, blank=True)
+    editor_groups = models.ManyToManyField(
+        Group,
+        verbose_name="afdelingen die content mogen plaatsen",
+        blank=True,
+        help_text=(
+            "Gebruikers in deze afdelingen (bijv. Horeca) mogen content op deze schermgroep zetten. "
+            "Techniek en Marketing mogen dat altijd."
+        ),
+    )
+
+    class Meta:
+        verbose_name = "schermgroep"
+        verbose_name_plural = "schermgroepen"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+def _new_key():
+    return secrets.token_hex(4)
+
+
+class Screen(models.Model):
+    name = models.CharField("naam", max_length=100)
+    key = models.SlugField(
+        "player-code",
+        max_length=60,
+        unique=True,
+        blank=True,
+        help_text="Komt in het webadres van de player, bijv. /player/artiesteningang/. Laat leeg om automatisch te maken.",
+    )
+    group = models.ForeignKey(
+        ScreenGroup,
+        verbose_name="schermgroep",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="screens",
+    )
+    orientation = models.CharField("oriëntatie", max_length=10, choices=ORIENTATION_CHOICES, default="portrait")
+    rotation = models.PositiveSmallIntegerField(
+        "beeld draaien (graden)",
+        choices=[(0, "niet draaien"), (90, "90° rechtsom"), (180, "180°"), (270, "90° linksom")],
+        default=0,
+        help_text="Alleen nodig als het scherm zelf het beeld niet kan draaien (staand ophangen met URL Launcher).",
+    )
+    location = models.CharField("locatie", max_length=150, blank=True)
+    model = models.CharField("type scherm", max_length=60, blank=True, help_text="Bijv. Samsung QB43C")
+    ip_address = models.GenericIPAddressField(
+        "vast IP-adres", null=True, blank=True, help_text="Voor later: aan/uit en herstart via MDC (poort 1515)."
+    )
+    notes = models.TextField("notities", blank=True)
+    is_active = models.BooleanField("actief", default=True)
+
+    # Wordt door de player bijgehouden
+    last_seen = models.DateTimeField("laatst gezien", null=True, blank=True, editable=False)
+    last_ip = models.GenericIPAddressField("laatste IP", null=True, blank=True, editable=False)
+    last_user_agent = models.CharField("browser", max_length=300, blank=True, editable=False)
+    reload_token = models.CharField(max_length=16, default=_new_key, editable=False)
+
+    class Meta:
+        verbose_name = "scherm"
+        verbose_name_plural = "schermen"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.key:
+            base = slugify(self.name) or "scherm"
+            key = base
+            n = 2
+            while Screen.objects.filter(key=key).exclude(pk=self.pk).exists():
+                key = f"{base}-{n}"
+                n += 1
+            self.key = key
+        super().save(*args, **kwargs)
+
+    @property
+    def is_online(self):
+        return bool(self.last_seen and timezone.now() - self.last_seen < ONLINE_AFTER)
+
+    def request_reload(self):
+        self.reload_token = _new_key()
+        self.save(update_fields=["reload_token"])
+
+
+class ContentItem(models.Model):
+    KIND_IMAGE = "image"
+    KIND_VIDEO = "video"
+    KIND_WEBPAGE = "webpage"
+    KIND_TEMPLATE = "template"
+    KIND_DAYOVERVIEW = "dayoverview"
+    KIND_CHOICES = [
+        (KIND_IMAGE, "Afbeelding (JPG/PNG)"),
+        (KIND_VIDEO, "Video (MP4)"),
+        (KIND_WEBPAGE, "Webpagina"),
+        (KIND_TEMPLATE, "Huisstijl-sjabloon: wayfinding/mededeling"),
+        (KIND_DAYOVERVIEW, "Dagoverzicht uit Yesplan (automatisch)"),
+    ]
+
+    title = models.CharField("titel (intern)", max_length=150)
+    kind = models.CharField("soort", max_length=20, choices=KIND_CHOICES, default=KIND_IMAGE)
+    is_active = models.BooleanField("actief", default=True)
+
+    file = models.FileField(
+        "bestand",
+        upload_to="content/%Y/%m/",
+        blank=True,
+        help_text="Afbeelding of video. Bij het sjabloon: de foto bovenaan.",
+    )
+    url = models.URLField("webadres", blank=True, help_text="Alleen bij soort Webpagina.")
+
+    # Velden voor het huisstijl-sjabloon
+    kicker = models.CharField("bovenregel", max_length=100, blank=True, help_text="Bijv. 'Vandaag in de Pay zaal:'")
+    heading = models.CharField("kop", max_length=100, blank=True, help_text="Bijv. 'CATS'")
+    subheading = models.CharField("onderregel", max_length=200, blank=True)
+    info_rows = models.TextField(
+        "informatieregels",
+        blank=True,
+        help_text="Eén regel per blok, label en waarde gescheiden door een dubbele punt. Bijv.<br>"
+        "Ingang: F<br>Rijen: 1 t/m 10<br>Stoelen: 10 t/m 32",
+    )
+
+    duration = models.PositiveIntegerField(
+        "tijdsduur (seconden)", default=10, help_text="Bij video: 0 = de hele video afspelen."
+    )
+    orientation = models.CharField(
+        "geschikt voor",
+        max_length=10,
+        choices=[("all", "Staand én liggend")] + ORIENTATION_CHOICES,
+        default="all",
+    )
+
+    # Planning
+    groups = models.ManyToManyField(ScreenGroup, verbose_name="schermgroepen", blank=True, related_name="items")
+    screens = models.ManyToManyField(
+        Screen,
+        verbose_name="losse schermen",
+        blank=True,
+        related_name="items",
+        help_text="Optioneel: ook (of alleen) op deze schermen tonen.",
+    )
+    start = models.DateTimeField("vanaf", null=True, blank=True, help_text="Leeg = direct")
+    end = models.DateTimeField("tot en met", null=True, blank=True, help_text="Leeg = geen einddatum")
+    weekdays = models.CharField(
+        "dagen", max_length=7, default="1234567", blank=True, help_text="Op welke dagen van de week."
+    )
+    time_from = models.TimeField("dagelijks van", null=True, blank=True, help_text="Leeg = hele dag")
+    time_to = models.TimeField("dagelijks tot", null=True, blank=True)
+    order = models.IntegerField("volgorde", default=100, help_text="Lager getal komt eerder.")
+
+    created_by = models.ForeignKey(
+        "auth.User", verbose_name="gemaakt door", null=True, blank=True, on_delete=models.SET_NULL, editable=False
+    )
+    created = models.DateTimeField("gemaakt", auto_now_add=True)
+    modified = models.DateTimeField("gewijzigd", auto_now=True)
+
+    class Meta:
+        verbose_name = "content-item"
+        verbose_name_plural = "content"
+        ordering = ["order", "title"]
+        permissions = [("manage_all_content", "Mag content op alle schermgroepen plaatsen")]
+
+    def __str__(self):
+        return self.title
+
+    def info_rows_list(self):
+        rows = []
+        for line in self.info_rows.splitlines():
+            if not line.strip():
+                continue
+            label, sep, value = line.partition(":")
+            rows.append({"label": label.strip(), "value": value.strip()} if sep else {"label": "", "value": label.strip()})
+        return rows
+
+    def status_text(self):
+        now = timezone.now()
+        if not self.is_active:
+            return "uit"
+        if self.end and self.end < now:
+            return "verlopen"
+        if self.start and self.start > now:
+            return "gepland"
+        return "loopt"
+
+
+class YesplanSettings(models.Model):
+    """Eén rij met de instellingen voor de Yesplan-koppeling."""
+
+    demo_mode = models.BooleanField(
+        "demo-modus",
+        default=True,
+        help_text="Aan = voorbeelddata tonen in plaats van Yesplan. Zet uit zodra de API-sleutel is ingevuld.",
+    )
+    base_url = models.URLField(
+        "Yesplan-adres", blank=True, help_text="Bijv. https://wilminktheater.yesplan.nl (zonder /api)"
+    )
+    api_key = models.CharField("API-sleutel", max_length=200, blank=True)
+    start_field = models.CharField(
+        "veld aanvang",
+        max_length=100,
+        default="defaultschedulestarttime",
+        help_text="Eventveld voor de aanvangstijd. Valt terug op 'starttime' als het leeg is.",
+    )
+    end_field = models.CharField(
+        "veld einde", max_length=100, default="defaultscheduleendtime", help_text="Valt terug op 'endtime'."
+    )
+    doors_keyword = models.CharField(
+        "sleutelwoord zaal open", max_length=100, blank=True, help_text="Custom-data-sleutelwoord in Yesplan."
+    )
+    pause_end_keyword = models.CharField(
+        "sleutelwoord einde pauze", max_length=100, blank=True, help_text="Custom-data-sleutelwoord in Yesplan."
+    )
+    extra_keyword = models.CharField(
+        "sleutelwoord extra regel", max_length=100, blank=True, help_text="Optioneel, bijv. gezelschap of opmerking."
+    )
+    include_locations = models.TextField(
+        "alleen deze zalen",
+        blank=True,
+        help_text="Eén zaalnaam per regel. Leeg = alle zalen. Een deel van de naam is genoeg.",
+    )
+    exclude_words = models.TextField(
+        "events met deze woorden overslaan",
+        blank=True,
+        default="opbouw\nafbouw\nrepetitie",
+        help_text="Eén woord per regel, kijkt naar de eventnaam.",
+    )
+    exclude_statuses = models.TextField(
+        "events met deze status overslaan",
+        blank=True,
+        default="optie\ngeannuleerd",
+        help_text="Eén status per regel.",
+    )
+    cache_minutes = models.PositiveIntegerField("vernieuwen elke (minuten)", default=5)
+    title = models.CharField("kop op het scherm", max_length=100, default="Vandaag in huis")
+
+    last_success = models.DateTimeField("laatst gelukt", null=True, blank=True, editable=False)
+    last_error = models.TextField("laatste foutmelding", blank=True, editable=False)
+    last_data = models.JSONField("laatste data", null=True, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = "Yesplan-instellingen"
+        verbose_name_plural = "Yesplan-instellingen"
+
+    def __str__(self):
+        return "Yesplan-instellingen"
+
+    @classmethod
+    def load(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @staticmethod
+    def _lines(text):
+        return [l.strip().lower() for l in text.splitlines() if l.strip()]
+
+    def include_list(self):
+        return self._lines(self.include_locations)
+
+    def exclude_word_list(self):
+        return self._lines(self.exclude_words)
+
+    def exclude_status_list(self):
+        return self._lines(self.exclude_statuses)

@@ -1,0 +1,19 @@
+from django.conf import settings
+from django.contrib import admin
+from django.urls import include, path
+from django.views.generic import RedirectView
+
+admin.site.site_header = "Narrowcasting Wilminktheater"
+admin.site.site_title = "Narrowcasting WT"
+admin.site.index_title = "Beheer"
+
+urlpatterns = [
+    path("", RedirectView.as_view(url="/beheer/", permanent=False)),
+    path("beheer/", admin.site.urls),
+    path("", include("signage.urls")),
+]
+
+if settings.DEBUG:
+    from django.conf.urls.static import static
+
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -1,0 +1,436 @@
+/* Narrowcasting WT – player
+ *
+ * Draait in de browser van het scherm (Samsung URL Launcher of een gewone browser).
+ * - Haalt elke minuut de playlist op en bewaart die lokaal, zodat het scherm
+ *   doorspeelt als de server even weg is.
+ * - Controleert zelf de planning (datum, dagen, tijdvak), ook als hij offline is.
+ * - Herlaadt zichzelf als er een nieuwe player-versie is of als beheer daarom vraagt.
+ */
+(function () {
+  'use strict';
+
+  var cfg = JSON.parse(document.getElementById('player-config').textContent);
+  var STORE = 'wtnc:' + (cfg.screen.key || 'voorbeeld') + ':';
+  var POLL_MS = 60 * 1000;
+  var OVERVIEW_POLL_MS = 2 * 60 * 1000;
+  var OFFLINE_WARN_MS = 5 * 60 * 1000;
+  var OVERVIEW_PAGE_SECONDS = 12;
+  var DAYS = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+  var MONTHS = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus',
+    'september', 'oktober', 'november', 'december'];
+
+  var stage = document.getElementById('stage');
+  var layers = [document.getElementById('layer-a'), document.getElementById('layer-b')];
+  var offlineDot = document.getElementById('offline');
+
+  var state = {
+    screen: cfg.screen,
+    playlist: load('playlist'),
+    overview: load('overview'),
+    clockOffsetMs: 0,      // verschil tussen serverklok en schermklok
+    tzOffsetMin: null,     // UTC-verschil van de server (Europe/Amsterdam)
+    lastOk: Date.now(),
+    front: 0,
+    current: null,
+    timer: null,
+    pageTimer: null,
+    clockTimer: null
+  };
+  if (state.playlist && state.playlist.server_time) { setServerTime(state.playlist.server_time, true); }
+
+  /* ---------- opslag en netwerk ---------- */
+
+  function load(key) {
+    try { return JSON.parse(window.localStorage.getItem(STORE + key)); } catch (e) { return null; }
+  }
+  function save(key, value) {
+    try { window.localStorage.setItem(STORE + key, JSON.stringify(value)); } catch (e) { /* vol of uit */ }
+  }
+
+  function getJSON(url, ok, fail) {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.timeout = 15000;
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.onload = function () {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        var data;
+        try { data = JSON.parse(xhr.responseText); } catch (e) { return fail && fail(); }
+        ok(data);
+      } else if (fail) { fail(xhr.status); }
+    };
+    xhr.onerror = xhr.ontimeout = function () { if (fail) { fail(0); } };
+    xhr.send();
+  }
+
+  /* ---------- tijd ---------- */
+
+  function setServerTime(iso, offsetOnly) {
+    var m = /([+-])(\d\d):(\d\d)$/.exec(iso);
+    if (m) { state.tzOffsetMin = (m[1] === '-' ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3], 10)); }
+    if (!offsetOnly) {
+      var t = Date.parse(iso);
+      if (!isNaN(t)) { state.clockOffsetMs = t - Date.now(); }
+    }
+  }
+
+  function nowMs() { return Date.now() + state.clockOffsetMs; }
+
+  // "Lokale" theatertijd als Date waarvan je de UTC-getters gebruikt.
+  function theaterNow() {
+    var off = state.tzOffsetMin === null ? -new Date().getTimezoneOffset() : state.tzOffsetMin;
+    return new Date(nowMs() + off * 60000);
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function hhmm(d) { return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); }
+
+  /* ---------- planning ---------- */
+
+  function isPlayable(item) {
+    var now = nowMs();
+    if (item.start && Date.parse(item.start) > now) { return false; }
+    if (item.end && Date.parse(item.end) < now) { return false; }
+    var local = theaterNow();
+    var day = local.getUTCDay() === 0 ? 7 : local.getUTCDay();
+    if (item.weekdays && item.weekdays.indexOf(String(day)) === -1) { return false; }
+    if (item.time_from || item.time_to) {
+      var t = hhmm(local);
+      var from = item.time_from || '00:00';
+      var to = item.time_to || '24:00';
+      if (from <= to) {
+        if (t < from || t >= to) { return false; }
+      } else if (t < from && t >= to) { return false; }  // over middernacht heen
+    }
+    return true;
+  }
+
+  function playableItems() {
+    var items = (state.playlist && state.playlist.items) || [];
+    var out = [];
+    for (var i = 0; i < items.length; i++) { if (isPlayable(items[i])) { out.push(items[i]); } }
+    return out;
+  }
+
+  /* ---------- schalen en draaien ---------- */
+
+  function layout() {
+    var portrait = state.screen.orientation !== 'landscape';
+    stage.className = portrait ? 'portrait' : 'landscape';
+    var w = portrait ? 1080 : 1920;
+    var h = portrait ? 1920 : 1080;
+    var rot = state.screen.rotation || 0;
+    var sideways = rot % 180 !== 0;
+    var availW = sideways ? window.innerHeight : window.innerWidth;
+    var availH = sideways ? window.innerWidth : window.innerHeight;
+    var scale = Math.min(availW / w, availH / h);
+    var t = 'translate(-50%, -50%) rotate(' + rot + 'deg) scale(' + scale + ')';
+    stage.style.transform = t;
+    stage.style.webkitTransform = t;
+  }
+  window.addEventListener('resize', layout);
+
+  /* ---------- hulpjes voor opbouw ---------- */
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text !== undefined && text !== null) { e.textContent = text; }
+    return e;
+  }
+
+  function logo() {
+    var l = el('div', 'wt-logo');
+    l.appendChild(document.createTextNode('Wilminktheater'));
+    l.appendChild(el('br'));
+    l.appendChild(document.createTextNode('Muziekcentrum'));
+    l.appendChild(el('small', null, 'Enschede'));
+    return l;
+  }
+
+  /* ---------- weergave per soort ---------- */
+
+  function renderImage(item, done) {
+    var img = el('img', 'full');
+    img.onload = function () { done(img); };
+    img.onerror = function () { done(null); };
+    img.src = item.src;
+  }
+
+  function renderVideo(item, done, onEnded, single) {
+    var v = el('video', 'full');
+    v.muted = true;
+    v.autoplay = true;
+    v.loop = !!single;
+    v.setAttribute('playsinline', '');
+    v.setAttribute('muted', '');
+    v.preload = 'auto';
+    var started = false;
+    v.oncanplay = function () {
+      if (started) { return; }
+      started = true;
+      var p = v.play();
+      if (p && p.catch) { p.catch(function () { /* autoplay geweigerd */ }); }
+      done(v);
+    };
+    v.onerror = function () { if (!started) { started = true; done(null); } else { onEnded(); } };
+    v.onended = function () { onEnded(); };
+    v.src = item.src;
+  }
+
+  function renderWebpage(item, done) {
+    var f = el('iframe', 'full');
+    f.setAttribute('scrolling', 'no');
+    f.src = item.url;
+    done(f);
+  }
+
+  function renderTemplate(item, done) {
+    var t = item.template || {};
+    var root = el('div', 'wt');
+    var photo = el('div', 'tpl-photo');
+    if (item.src) { photo.style.backgroundImage = 'url("' + item.src.replace(/"/g, '%22') + '")'; }
+    var lg = el('div', 'tpl-logo'); lg.appendChild(logo()); photo.appendChild(lg);
+    var head = el('div', 'tpl-head');
+    if (t.kicker) { head.appendChild(el('div', 'tpl-kicker', t.kicker)); }
+    if (t.heading) { head.appendChild(el('div', 'tpl-heading', t.heading)); }
+    if (t.subheading) { head.appendChild(el('div', 'tpl-sub', t.subheading)); }
+    photo.appendChild(head);
+    root.appendChild(photo);
+    var rows = el('div', 'tpl-rows');
+    (t.rows || []).forEach(function (r) {
+      var row = el('div', 'tpl-row');
+      if (r.label) { row.appendChild(el('div', 'tpl-label', r.label)); }
+      row.appendChild(el('div', 'tpl-value', r.value));
+      rows.appendChild(row);
+    });
+    root.appendChild(rows);
+    root.appendChild(el('div', 'wt-bar'));
+    if (item.src) {
+      var pre = new Image();
+      pre.onload = pre.onerror = function () { done(root); };
+      pre.src = item.src;
+    } else { done(root); }
+  }
+
+  function overviewPages(events) {
+    var per = state.screen.orientation === 'landscape' ? 4 : 6;
+    var now = nowMs();
+    // Afgelopen events alleen tonen als er ruimte is; anders eerst de komende.
+    var upcoming = events.filter(function (e) { return !e.end || Date.parse(e.end) >= now; });
+    var list = events.length <= per ? events : upcoming;
+    var pages = [];
+    for (var i = 0; i < list.length; i += per) { pages.push(list.slice(i, i + per)); }
+    return pages.length ? pages : [[]];
+  }
+
+  function timeBlock(label, value) {
+    var b = el('div', 'ov-time');
+    b.appendChild(el('b', null, value));
+    b.appendChild(el('span', null, label));
+    return b;
+  }
+
+  function renderOverview(item, done) {
+    var data = state.overview || { title: 'Vandaag in huis', events: [] };
+    var root = el('div', 'wt');
+    var header = el('div', 'ov-header');
+    header.appendChild(logo());
+    var clock = el('div', 'ov-clock', hhmm(theaterNow()));
+    header.appendChild(clock);
+    header.appendChild(el('div', 'ov-title', data.title || 'Vandaag in huis'));
+    var d = theaterNow();
+    header.appendChild(el('div', 'ov-date', DAYS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()]));
+    root.appendChild(header);
+
+    var list = el('div', 'ov-list');
+    root.appendChild(list);
+    var foot = el('div', 'ov-foot');
+    var footLeft = el('span');
+    var footRight = el('span');
+    foot.appendChild(footLeft); foot.appendChild(footRight);
+    var bar = el('div', 'wt-bar'); bar.appendChild(foot);
+    root.appendChild(bar);
+    if (data.source === 'demo') { footLeft.textContent = 'Voorbeelddata (demo-modus)'; }
+    else if (data.error) { footLeft.textContent = 'Laatst bekende gegevens'; }
+
+    var pages = overviewPages(data.events || []);
+    var page = 0;
+    function showPage() {
+      list.innerHTML = '';
+      var events = pages[page];
+      if (!events.length) {
+        list.appendChild(el('div', 'ov-empty', 'Vandaag geen voorstellingen.'));
+      }
+      var now = nowMs();
+      events.forEach(function (e) {
+        var row = el('div', 'ov-event');
+        var started = e.start && Date.parse(e.start) <= now;
+        var ended = e.end && Date.parse(e.end) < now;
+        if (ended) { row.className += ' past'; }
+        var loc = el('div', 'ov-loc', e.location || '');
+        if (started && !ended) { loc.appendChild(el('span', 'ov-now', 'NU BEZIG')); }
+        row.appendChild(loc);
+        row.appendChild(el('div', 'ov-name', e.name));
+        if (e.extra) { row.appendChild(el('div', 'ov-extra', e.extra)); }
+        var times = el('div', 'ov-times');
+        if (e.doors_text) { times.appendChild(timeBlock('zaal open', e.doors_text)); }
+        if (e.start_text) { times.appendChild(timeBlock('aanvang', e.start_text)); }
+        if (e.pause_end_text) { times.appendChild(timeBlock('einde pauze', e.pause_end_text)); }
+        if (e.end_text) { times.appendChild(timeBlock('einde', e.end_text)); }
+        row.appendChild(times);
+        list.appendChild(row);
+      });
+      footRight.textContent = pages.length > 1 ? (page + 1) + ' / ' + pages.length : '';
+    }
+    showPage();
+    clearInterval(state.pageTimer);
+    if (pages.length > 1) {
+      state.pageTimer = setInterval(function () { page = (page + 1) % pages.length; showPage(); }, OVERVIEW_PAGE_SECONDS * 1000);
+    }
+    clearInterval(state.clockTimer);
+    state.clockTimer = setInterval(function () { clock.textContent = hhmm(theaterNow()); }, 5000);
+    root._pages = pages.length;
+    done(root);
+  }
+
+  /* ---------- afspeellus ---------- */
+
+  function clearLayer(layer) {
+    var vids = layer.getElementsByTagName('video');
+    for (var i = 0; i < vids.length; i++) {
+      try { vids[i].pause(); vids[i].removeAttribute('src'); vids[i].load(); } catch (e) { /* negeren */ }
+    }
+    layer.innerHTML = '';
+  }
+
+  function show(node) {
+    var back = layers[1 - state.front];
+    var front = layers[state.front];
+    clearLayer(back);
+    back.appendChild(node);
+    back.className = 'layer visible';
+    front.className = 'layer';
+    state.front = 1 - state.front;
+    setTimeout(function () { clearLayer(front); }, 1000);
+  }
+
+  function schedule(ms) {
+    clearTimeout(state.timer);
+    state.timer = setTimeout(next, Math.max(3000, ms));
+  }
+
+  function sameItem(a, b) { return a && b && a.id === b.id && a.modified === b.modified; }
+
+  function next() {
+    clearTimeout(state.timer);
+    var items = playableItems();
+    if (!items.length) {
+      if (state.current) { show(el('div')); state.current = null; }
+      return schedule(10000);
+    }
+    var idx = 0;
+    if (state.current) {
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].id === state.current.id) { idx = (i + 1) % items.length; break; }
+      }
+    }
+    var item = items[idx];
+    var single = items.length === 1;
+
+    // Eén statisch item: niet steeds opnieuw laden, alleen af en toe controleren.
+    if (single && sameItem(item, state.current) && item.kind !== 'dayoverview' && item.kind !== 'template') {
+      return schedule(15000);
+    }
+
+    var finished = false;
+    var rendered = false;
+    function advance() { if (!finished) { finished = true; next(); } }
+    function done(node) {
+      if (rendered) { return; }
+      rendered = true;
+      if (!node) { finished = true; return schedule(3000); }  // kapot bestand: overslaan
+      show(node);
+      state.current = item;
+      var secs = item.duration || 10;
+      if (item.kind === 'video') {
+        if (single) { return schedule(15000); }
+        if (!item.duration) { secs = 30 * 60; }  // vangnet; normaal stopt hij bij 'ended'
+      }
+      if (item.kind === 'dayoverview') {
+        secs = Math.max(secs, (node._pages || 1) * OVERVIEW_PAGE_SECONDS);
+        if (single) { secs = 60; }
+      }
+      clearTimeout(state.timer);
+      state.timer = setTimeout(advance, secs * 1000);
+    }
+
+    if (item.kind !== 'dayoverview') { clearInterval(state.pageTimer); clearInterval(state.clockTimer); }
+    try {
+      if (item.kind === 'image') { renderImage(item, done); }
+      else if (item.kind === 'video') { renderVideo(item, done, advance, single); }
+      else if (item.kind === 'webpage') { renderWebpage(item, done); }
+      else if (item.kind === 'template') { renderTemplate(item, done); }
+      else if (item.kind === 'dayoverview') { renderOverview(item, done); }
+      else { schedule(3000); }
+    } catch (e) {
+      schedule(5000);
+    }
+    // Als een bestand blijft hangen met laden: na 30 s door.
+    setTimeout(function () { if (!rendered) { rendered = true; advance(); } }, 30000);
+  }
+
+  /* ---------- verversen ---------- */
+
+  function needsOverview() {
+    var items = (state.playlist && state.playlist.items) || [];
+    for (var i = 0; i < items.length; i++) { if (items[i].kind === 'dayoverview') { return true; } }
+    return false;
+  }
+
+  function refreshOverview() {
+    if (!needsOverview()) { return; }
+    getJSON('/api/dagoverzicht/', function (data) {
+      state.overview = data;
+      save('overview', data);
+    });
+  }
+
+  function markOnline(ok) {
+    if (ok) { state.lastOk = Date.now(); }
+    offlineDot.className = (Date.now() - state.lastOk > OFFLINE_WARN_MS) ? 'show' : '';
+  }
+
+  function refreshPlaylist(first) {
+    getJSON(cfg.api, function (data) {
+      markOnline(true);
+      if (data.player_version && data.player_version !== cfg.player_version) { return window.location.reload(); }
+      if (data.screen && cfg.screen.reload_token && data.screen.reload_token !== cfg.screen.reload_token) {
+        return window.location.reload();
+      }
+      setServerTime(data.server_time);
+      var oldOrientation = state.screen.orientation + '/' + state.screen.rotation;
+      state.screen = data.screen || state.screen;
+      state.playlist = data;
+      save('playlist', data);
+      if (oldOrientation !== state.screen.orientation + '/' + state.screen.rotation) { layout(); }
+      if (first) { refreshOverview(); }
+    }, function (status) {
+      if (status === 404) { /* scherm verwijderd: laatste playlist laten staan */ }
+      markOnline(false);
+    });
+  }
+
+  /* ---------- start ---------- */
+
+  layout();
+  refreshPlaylist(true);
+  setInterval(refreshPlaylist, POLL_MS);
+  setInterval(refreshOverview, OVERVIEW_POLL_MS);
+  // Even wachten op de eerste playlist; zonder server start hij met de bewaarde versie.
+  setTimeout(function () { refreshOverview(); next(); }, 1500);
+  // Elke nacht om ~05:00 de pagina vers laden (geheugen van de schermbrowser schoon houden).
+  setInterval(function () {
+    var t = theaterNow();
+    if (t.getUTCHours() === 5 && t.getUTCMinutes() === 0) { window.location.reload(); }
+  }, 60000);
+})();

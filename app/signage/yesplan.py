@@ -1,0 +1,246 @@
+"""Koppeling met Yesplan voor het automatische dagoverzicht.
+
+Haalt de events van vandaag op via de Yesplan REST API
+(https://manual.yesplan.nl/nl/developers/rest-api/) en zet ze om naar een
+eenvoudige lijst die de player toont. Gaat er iets mis, dan blijft de laatst
+gelukte lijst staan, zodat het scherm nooit leeg wordt door een storing.
+"""
+import logging
+from datetime import datetime, time
+
+import requests
+from django.core.cache import cache
+from django.utils import timezone
+
+from .models import YesplanSettings
+
+log = logging.getLogger(__name__)
+CACHE_KEY = "yesplan-dagoverzicht"
+TIMEOUT = 15
+
+
+class YesplanError(Exception):
+    pass
+
+
+def _parse_dt(value):
+    """Zet een Yesplan-tijd (ISO-tekst of 'HH:MM') om naar een lokale datetime of time."""
+    if not value:
+        return None
+    if isinstance(value, (int, float)):
+        return None
+    text = str(value).strip()
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if timezone.is_naive(dt):
+            dt = timezone.make_aware(dt)
+        return timezone.localtime(dt)
+    except ValueError:
+        pass
+    for fmt in ("%H:%M", "%H:%M:%S", "%H.%M"):
+        try:
+            return datetime.strptime(text, fmt).time()
+        except ValueError:
+            continue
+    return None
+
+
+def _hhmm(value):
+    parsed = _parse_dt(value)
+    if isinstance(parsed, datetime):
+        return parsed.strftime("%H:%M")
+    if isinstance(parsed, time):
+        return parsed.strftime("%H:%M")
+    return str(value).strip() if value not in (None, "") else ""
+
+
+def _iso(value):
+    parsed = _parse_dt(value)
+    return parsed.isoformat() if isinstance(parsed, datetime) else None
+
+
+def _status_name(event):
+    status = event.get("status")
+    if isinstance(status, dict):
+        return (status.get("name") or "").lower()
+    return str(status or "").lower()
+
+
+def _get(url, params, api_key):
+    params = dict(params or {})
+    params["api_key"] = api_key
+    try:
+        resp = requests.get(url, params=params, timeout=TIMEOUT, headers={"Accept": "application/json"})
+    except requests.RequestException as exc:
+        raise YesplanError(f"Yesplan niet bereikbaar: {exc}") from exc
+    if resp.status_code == 401:
+        raise YesplanError("Yesplan weigert de API-sleutel (401).")
+    if resp.status_code == 403:
+        raise YesplanError("De API-sleutel heeft geen rechten op deze gegevens (403).")
+    if resp.status_code >= 400:
+        raise YesplanError(f"Yesplan gaf foutcode {resp.status_code}.")
+    try:
+        return resp.json()
+    except ValueError as exc:
+        raise YesplanError("Yesplan stuurde geen geldige JSON terug.") from exc
+
+
+def fetch_raw_events(cfg, day):
+    """Alle events op een dag, inclusief volgende pagina's."""
+    base = cfg.base_url.rstrip("/")
+    if base.endswith("/api"):
+        base = base[:-4]
+    url = f"{base}/api/events/date:{day.strftime('%d-%m-%Y')}"
+    events, params, pages = [], {}, 0
+    while url and pages < 20:
+        data = _get(url, params, cfg.api_key)
+        if isinstance(data, list):
+            events.extend(data)
+            break
+        events.extend(data.get("data", []))
+        url = (data.get("pagination") or {}).get("next")
+        params, pages = {}, pages + 1
+    return events
+
+
+def fetch_customdata(cfg, event_id, keywords):
+    if not keywords:
+        return {}
+    base = cfg.base_url.rstrip("/")
+    if base.endswith("/api"):
+        base = base[:-4]
+    data = _get(
+        f"{base}/api/event/{event_id}/customdata",
+        {"keywords": ",".join(keywords), "valuesonly": ""},
+        cfg.api_key,
+    )
+    items = data.get("items", {}) if isinstance(data, dict) else {}
+    if isinstance(items, list):  # oudere variant zonder valuesonly
+        return {i.get("keyword"): i.get("value") for i in items}
+    return items
+
+
+def _keep(cfg, event):
+    name = (event.get("name") or "").lower()
+    if any(word in name for word in cfg.exclude_word_list()):
+        return False
+    if _status_name(event) in cfg.exclude_status_list():
+        return False
+    includes = cfg.include_list()
+    if includes:
+        locs = [(l.get("name") or "").lower() for l in event.get("locations") or []]
+        if not any(inc in loc for inc in includes for loc in locs):
+            return False
+    return True
+
+
+def build_from_yesplan(cfg, day):
+    keywords = [k for k in (cfg.doors_keyword, cfg.pause_end_keyword, cfg.extra_keyword) if k]
+    result = []
+    for ev in fetch_raw_events(cfg, day):
+        if not _keep(cfg, ev):
+            continue
+        custom = {}
+        if keywords and ev.get("id"):
+            try:
+                custom = fetch_customdata(cfg, ev["id"], keywords)
+            except YesplanError as exc:
+                log.warning("Custom data voor %s mislukt: %s", ev.get("id"), exc)
+        start = ev.get(cfg.start_field) or ev.get("starttime")
+        end = ev.get(cfg.end_field) or ev.get("endtime")
+        result.append(
+            {
+                "name": ev.get("name") or "",
+                "location": ", ".join(l.get("name", "") for l in ev.get("locations") or []),
+                "start": _iso(start),
+                "start_text": _hhmm(start),
+                "end": _iso(end),
+                "end_text": _hhmm(end),
+                "doors_text": _hhmm(custom.get(cfg.doors_keyword)) if cfg.doors_keyword else "",
+                "pause_end_text": _hhmm(custom.get(cfg.pause_end_keyword)) if cfg.pause_end_keyword else "",
+                "extra": str(custom.get(cfg.extra_keyword) or "") if cfg.extra_keyword else "",
+            }
+        )
+    result.sort(key=lambda e: (e["start"] or "", e["location"]))
+    return result
+
+
+def demo_events(day):
+    def at(h, m):
+        return timezone.make_aware(datetime.combine(day, time(h, m)))
+
+    def item(name, loc, start, end, doors, pause, extra=""):
+        return {
+            "name": name,
+            "location": loc,
+            "start": at(*start).isoformat(),
+            "start_text": "%02d:%02d" % start,
+            "end": at(*end).isoformat(),
+            "end_text": "%02d:%02d" % end,
+            "doors_text": "%02d:%02d" % doors if doors else "",
+            "pause_end_text": "%02d:%02d" % pause if pause else "",
+            "extra": extra,
+        }
+
+    return [
+        item("Kindervoorstelling: Dikkie Dik", "Kleine zaal", (14, 0), (15, 0), (13, 30), None, "Zonder pauze"),
+        item("Cats", "Pay zaal", (20, 0), (22, 45), (19, 15), (21, 35), "Musical"),
+        item("Herman Finkers", "Grote zaal", (20, 15), (22, 30), (19, 30), (21, 25), "Cabaret"),
+        item("Orkest van het Oosten", "Muziekcentrum", (20, 15), (22, 15), (19, 30), (21, 20), "Concert"),
+    ]
+
+
+def day_overview(force=False):
+    """Dagoverzicht van vandaag, met cache en terugval op de laatst gelukte data."""
+    cfg = YesplanSettings.load()
+    today = timezone.localdate()
+    if cfg.demo_mode or not (cfg.base_url and cfg.api_key):
+        return {
+            "date": today.isoformat(),
+            "title": cfg.title,
+            "source": "demo",
+            "error": "",
+            "events": demo_events(today),
+        }
+
+    cache_key = f"{CACHE_KEY}-{today.isoformat()}"
+    if not force:
+        cached = cache.get(cache_key)
+        if cached:
+            return cached
+
+    try:
+        events = build_from_yesplan(cfg, today)
+        data = {"date": today.isoformat(), "title": cfg.title, "source": "yesplan", "error": "", "events": events}
+        cfg.last_success = timezone.now()
+        cfg.last_error = ""
+        cfg.last_data = data
+        cfg.save(update_fields=["last_success", "last_error", "last_data"])
+        cache.set(cache_key, data, timeout=max(60, cfg.cache_minutes * 60))
+        return data
+    except YesplanError as exc:
+        log.error("Yesplan-dagoverzicht mislukt: %s", exc)
+        cfg.last_error = f"{timezone.localtime():%d-%m-%Y %H:%M}: {exc}"
+        cfg.save(update_fields=["last_error"])
+        data = dict(cfg.last_data or {})
+        if data.get("date") != today.isoformat():
+            data = {"date": today.isoformat(), "title": cfg.title, "events": []}
+        data["source"] = "laatst bekend"
+        data["error"] = str(exc)
+        # Kort cachen zodat Yesplan niet bestookt wordt tijdens een storing.
+        cache.set(cache_key, data, timeout=60)
+        return data
+
+
+def explore(day=None):
+    """Ruwe data voor de beheerpagina 'Yesplan-velden zoeken'."""
+    cfg = YesplanSettings.load()
+    if not (cfg.base_url and cfg.api_key):
+        raise YesplanError("Vul eerst het Yesplan-adres en de API-sleutel in bij Yesplan-instellingen.")
+    day = day or timezone.localdate()
+    events = fetch_raw_events(cfg, day)
+    sample_custom = None
+    if events and events[0].get("id"):
+        base = cfg.base_url.rstrip("/").removesuffix("/api")
+        sample_custom = _get(f"{base}/api/event/{events[0]['id']}/customdata", {}, cfg.api_key)
+    return {"events": events, "customdata_first_event": sample_custom}

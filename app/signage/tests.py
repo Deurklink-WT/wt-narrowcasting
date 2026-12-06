@@ -1,0 +1,136 @@
+from datetime import timedelta
+from unittest import mock
+
+from django.contrib.auth.models import Group, User
+from django.test import TestCase
+from django.utils import timezone
+
+from . import yesplan
+from .models import ContentItem, Screen, ScreenGroup, YesplanSettings
+
+
+class FakeResp:
+    def __init__(self, data, status=200):
+        self._data, self.status_code = data, status
+
+    def json(self):
+        return self._data
+
+
+class YesplanTests(TestCase):
+    def setUp(self):
+        cfg = YesplanSettings.load()
+        cfg.demo_mode = False
+        cfg.base_url = "https://theater.yesplan.nl"
+        cfg.api_key = "geheim"
+        cfg.doors_keyword = "zaal_open"
+        cfg.pause_end_keyword = "einde_pauze"
+        cfg.save()
+        from django.core.cache import cache
+
+        cache.clear()
+
+    def fake_get(self, url, params=None, **kw):
+        assert params["api_key"] == "geheim"
+        if "/customdata" in url:
+            return FakeResp({"items": {"zaal_open": "19:15", "einde_pauze": "2026-12-06T21:35:00+01:00"}})
+        if "page=2" in url:
+            return FakeResp({"data": [{"id": "3", "name": "Opbouw Cats", "locations": []}]})
+        return FakeResp(
+            {
+                "pagination": {"next": "https://theater.yesplan.nl/api/events?page=2"},
+                "data": [
+                    {
+                        "id": "1",
+                        "name": "Cats",
+                        "starttime": "2026-12-06T18:00:00+01:00",
+                        "defaultschedulestarttime": "2026-12-06T20:00:00+01:00",
+                        "endtime": "2026-12-06T23:00:00+01:00",
+                        "locations": [{"name": "Pay zaal"}],
+                        "status": {"name": "Bevestigd"},
+                    },
+                    {"id": "2", "name": "Optie X", "locations": [{"name": "Kleine zaal"}], "status": {"name": "Optie"}},
+                ],
+            }
+        )
+
+    def test_day_overview_from_yesplan(self):
+        with mock.patch("signage.yesplan.requests.get", side_effect=self.fake_get):
+            data = yesplan.day_overview(force=True)
+        self.assertEqual(data["source"], "yesplan")
+        self.assertEqual(len(data["events"]), 1)  # optie en opbouw eruit gefilterd
+        ev = data["events"][0]
+        self.assertEqual(ev["start_text"], "20:00")
+        self.assertEqual(ev["doors_text"], "19:15")
+        self.assertEqual(ev["pause_end_text"], "21:35")
+        self.assertEqual(ev["location"], "Pay zaal")
+
+    def test_falls_back_to_last_data_on_error(self):
+        with mock.patch("signage.yesplan.requests.get", side_effect=self.fake_get):
+            yesplan.day_overview(force=True)
+        with mock.patch("signage.yesplan.requests.get", return_value=FakeResp({}, 401)):
+            data = yesplan.day_overview(force=True)
+        self.assertEqual(data["source"], "laatst bekend")
+        self.assertEqual(len(data["events"]), 1)
+        self.assertIn("401", YesplanSettings.load().last_error)
+
+    def test_demo_mode(self):
+        cfg = YesplanSettings.load()
+        cfg.demo_mode = True
+        cfg.save()
+        self.assertEqual(yesplan.day_overview()["source"], "demo")
+
+
+class PlaylistTests(TestCase):
+    def setUp(self):
+        self.foyer = ScreenGroup.objects.create(name="Foyer")
+        self.bar = ScreenGroup.objects.create(name="Horeca")
+        self.screen = Screen.objects.create(name="Foyer 1", group=self.foyer, orientation="portrait")
+
+    def make(self, title, **kw):
+        groups = kw.pop("groups", [self.foyer])
+        item = ContentItem.objects.create(title=title, kind="webpage", url="https://example.org", **kw)
+        item.groups.set(groups)
+        return item
+
+    def test_filters(self):
+        now = timezone.now()
+        self.make("ok")
+        self.make("liggend", orientation="landscape")
+        self.make("verlopen", end=now - timedelta(hours=1))
+        self.make("ver weg", start=now + timedelta(days=3))
+        self.make("andere groep", groups=[self.bar])
+        self.make("uit", is_active=False)
+        resp = self.client.get(f"/api/player/{self.screen.key}/")
+        self.assertEqual([i["title"] for i in resp.json()["items"]], ["ok"])
+        self.screen.refresh_from_db()
+        self.assertTrue(self.screen.is_online)
+
+    def test_player_page(self):
+        self.assertEqual(self.client.get(f"/player/{self.screen.key}/").status_code, 200)
+        self.assertEqual(self.client.get("/player/bestaat-niet/").status_code, 404)
+
+    def test_key_generated(self):
+        s = Screen.objects.create(name="Foyer 1")
+        self.assertEqual(s.key, "foyer-1-2")
+
+
+class RoleTests(TestCase):
+    def test_horeca_only_sees_own_groups(self):
+        from django.core.management import call_command
+
+        call_command("setup_roles", verbosity=0)
+        horeca = Group.objects.get(name="Horeca")
+        bar = ScreenGroup.objects.create(name="Bar")
+        bar.editor_groups.add(horeca)
+        foyer = ScreenGroup.objects.create(name="Foyer")
+        a = ContentItem.objects.create(title="Menukaart", kind="webpage", url="https://x.nl")
+        a.groups.add(bar)
+        b = ContentItem.objects.create(title="Promo", kind="webpage", url="https://x.nl")
+        b.groups.add(foyer)
+        user = User.objects.create_user("bar", password="x" * 12, is_staff=True)
+        user.groups.add(horeca)
+        self.client.force_login(user)
+        resp = self.client.get("/beheer/signage/contentitem/")
+        self.assertContains(resp, "Menukaart")
+        self.assertNotContains(resp, "Promo")

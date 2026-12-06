@@ -1,0 +1,10 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Yesplan-velden zoeken</h1>
+<p>Hieronder staat de ruwe data die Yesplan vandaag teruggeeft. Zoek naar de tijd van <b>zaal open</b> en
+<b>einde pauze</b>: bij <code>customdata_first_event</code> staat per veld een <code>keyword</code>.
+Vul dat sleutelwoord in bij <a href="{% url 'admin:signage_yesplansettings_changelist' %}">Yesplan-instellingen</a>.</p>
+{% if error %}<p class="errornote">{{ error }}</p>{% endif %}
+{% if pretty %}<p>{{ count }} event(s) gevonden.</p>
+<pre style="white-space:pre-wrap;max-height:75vh;overflow:auto;background:#f6f6f6;padding:12px;font-size:12px">{{ pretty }}</pre>{% endif %}
+{% endblock %}

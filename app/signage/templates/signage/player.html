@@ -1,0 +1,18 @@
+{% load static %}<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ config.screen.name }} – Narrowcasting WT</title>
+<link rel="stylesheet" href="{% static 'signage/player.css' %}?v={{ config.player_version }}">
+</head>
+<body>
+<div id="stage" class="{{ config.screen.orientation }}">
+  <div class="layer" id="layer-a"></div>
+  <div class="layer" id="layer-b"></div>
+  <div id="offline" title="Geen verbinding met de server"></div>
+</div>
+{{ config|json_script:"player-config" }}
+<script src="{% static 'signage/player.js' %}?v={{ config.player_version }}"></script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+/* Player voor Samsung Smart Signage (Tizen) en gewone browsers.
+   Alles is ontworpen op 1080x1920 (staand) of 1920x1080 (liggend) en wordt geschaald. */
+:root {
+  --paars: #5b2a86;
+  --paars-donker: #432b7f;
+  --paars-licht: #875999;
+  --lavendel: #eae9f9;
+  --tekst-paars: #5e1d78;
+}
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  background: #000; overflow: hidden; cursor: none;
+  font-family: "Fira Sans", "SamsungOne", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+#stage {
+  position: absolute; left: 50%; top: 50%;
+  width: 1080px; height: 1920px;
+  transform-origin: center center;
+  overflow: hidden; background: #000;
+}
+#stage.landscape { width: 1920px; height: 1080px; }
+.layer {
+  position: absolute; inset: 0; left: 0; top: 0; right: 0; bottom: 0;
+  opacity: 0; transition: opacity 0.8s ease;
+}
+.layer.visible { opacity: 1; }
+.layer img.full, .layer video.full {
+  width: 100%; height: 100%; object-fit: contain; display: block; background: #000;
+}
+.layer iframe.full { width: 100%; height: 100%; border: 0; background: #fff; }
+#offline {
+  position: absolute; right: 14px; top: 14px; width: 14px; height: 14px;
+  border-radius: 50%; background: #d33; opacity: 0; transition: opacity 1s;
+}
+#offline.show { opacity: 0.8; }
+
+/* ---------- Huisstijl-basis ---------- */
+.wt { position: absolute; inset: 0; left: 0; top: 0; right: 0; bottom: 0; background: var(--lavendel); color: var(--tekst-paars); }
+.wt-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 130px;
+  background: linear-gradient(90deg, var(--paars-donker), var(--paars-licht));
+}
+.wt-logo {
+  display: inline-block; border: 3px solid #fff; border-radius: 14px; padding: 8px 16px 6px;
+  color: #fff; font-weight: 800; font-size: 30px; line-height: 1.05; letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.wt-logo small { display: block; text-align: right; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
+.wt-dots { border: 0; border-top: 3px dotted rgba(94, 29, 120, 0.55); margin: 0; }
+
+/* ---------- Sjabloon wayfinding/mededeling ---------- */
+.tpl-photo {
+  position: absolute; left: 0; top: 0; width: 1080px; height: 1130px;
+  background: var(--paars-donker) center / cover no-repeat;
+}
+.tpl-logo { position: absolute; left: 50px; top: 50px; }
+.tpl-head {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 50px 40px;
+  color: #fff;
+  background: linear-gradient(180deg, rgba(67, 43, 127, 0) 0%, rgba(67, 43, 127, 0.82) 30%, rgba(91, 42, 134, 0.92) 100%);
+}
+.tpl-kicker { font-size: 32px; text-transform: uppercase; letter-spacing: 1px; }
+.tpl-kicker:after { content: ""; display: block; width: 160px; border-top: 3px dotted #fff; margin: 14px 0 6px; }
+.tpl-heading { font-size: 84px; font-weight: 800; line-height: 1.05; margin: 10px 0 10px; }
+.tpl-sub { font-size: 38px; line-height: 1.3; }
+.tpl-rows { position: absolute; left: 0; right: 0; top: 1130px; bottom: 130px; padding: 30px 60px; display: flex; flex-direction: column; justify-content: center; }
+.tpl-row { padding: 26px 0; }
+.tpl-row + .tpl-row { border-top: 3px dotted rgba(94, 29, 120, 0.55); }
+.tpl-label { font-size: 36px; color: #3c2a55; }
+.tpl-value { font-size: 80px; font-weight: 800; line-height: 1.1; }
+#stage.landscape .tpl-photo { width: 1100px; height: 950px; }
+#stage.landscape .tpl-rows { left: 1100px; top: 0; bottom: 130px; }
+#stage.landscape .tpl-value { font-size: 64px; }
+#stage.landscape .tpl-heading { font-size: 72px; }
+
+/* ---------- Dagoverzicht ---------- */
+.ov-header {
+  position: absolute; left: 0; right: 0; top: 0; height: 330px; color: #fff;
+  background: linear-gradient(90deg, var(--paars-donker), var(--paars-licht));
+}
+.ov-header .wt-logo { position: absolute; left: 50px; top: 46px; }
+.ov-clock { position: absolute; right: 50px; top: 40px; font-size: 96px; font-weight: 800; }
+.ov-title { position: absolute; left: 50px; bottom: 40px; font-size: 64px; font-weight: 800; }
+.ov-date { position: absolute; right: 50px; bottom: 50px; font-size: 38px; }
+.ov-list { position: absolute; left: 0; right: 0; top: 330px; bottom: 130px; padding: 10px 50px; }
+.ov-event { padding: 30px 0 28px; }
+.ov-event + .ov-event { border-top: 3px dotted rgba(94, 29, 120, 0.55); }
+.ov-event.past { opacity: 0.4; }
+.ov-loc { font-size: 30px; text-transform: uppercase; letter-spacing: 1px; color: #3c2a55; }
+.ov-name { font-size: 58px; font-weight: 800; line-height: 1.1; margin: 4px 0 14px; }
+.ov-extra { font-size: 30px; color: #3c2a55; margin: -6px 0 12px; }
+.ov-times { display: flex; flex-wrap: wrap; }
+.ov-time { margin-right: 46px; }
+.ov-time b { display: block; font-size: 50px; font-weight: 800; }
+.ov-time span { font-size: 26px; color: #3c2a55; }
+.ov-now {
+  display: inline-block; vertical-align: middle; margin-left: 16px; padding: 4px 14px;
+  background: var(--paars); color: #fff; border-radius: 8px; font-size: 26px; letter-spacing: 1px;
+}
+.ov-empty { font-size: 52px; font-weight: 700; padding: 80px 0; }
+.ov-foot { position: absolute; left: 50px; right: 50px; bottom: 44px; color: #fff; font-size: 30px; display: flex; justify-content: space-between; }
+#stage.landscape .ov-header { height: 220px; }
+#stage.landscape .ov-header .wt-logo { top: 30px; }
+#stage.landscape .ov-clock { top: 20px; font-size: 80px; }
+#stage.landscape .ov-title { bottom: 22px; font-size: 52px; left: 340px; }
+#stage.landscape .ov-date { bottom: 30px; }
+#stage.landscape .ov-list { top: 220px; display: flex; flex-wrap: wrap; align-content: flex-start; }
+#stage.landscape .ov-event { width: 50%; box-sizing: border-box; padding-right: 40px; border-top: 0; }
+#stage.landscape .ov-name { font-size: 48px; }
+#stage.landscape .ov-time b { font-size: 42px; }

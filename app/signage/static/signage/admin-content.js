@@ -1,0 +1,26 @@
+/* Toont in het content-formulier alleen de velden die bij de gekozen soort horen. */
+(function () {
+  'use strict';
+  function row(name) { return document.querySelector('.field-' + name); }
+  function fieldset(name) { var r = row(name); return r ? r.closest('fieldset') : null; }
+  function update() {
+    var sel = document.getElementById('id_kind');
+    if (!sel) { return; }
+    var kind = sel.value;
+    var show = {
+      file: kind === 'image' || kind === 'video' || kind === 'template',
+      url: kind === 'webpage'
+    };
+    Object.keys(show).forEach(function (k) { var r = row(k); if (r) { r.style.display = show[k] ? '' : 'none'; } });
+    var tpl = fieldset('heading');
+    if (tpl) {
+      tpl.style.display = kind === 'template' ? '' : 'none';
+      var d = row('heading').closest('details');
+      if (kind === 'template') { tpl.classList.remove('collapsed'); if (d) { d.open = true; } }
+    }
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    var sel = document.getElementById('id_kind');
+    if (sel) { sel.addEventListener('change', update); update(); }
+  });
+})();
