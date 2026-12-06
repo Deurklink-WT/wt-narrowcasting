@@ -20,12 +20,18 @@ from .admin import allowed_groups, can_manage_all
 from .models import ContentItem, Screen, ScreenGroup, YesplanZaal
 
 MAX_DAYS = 45
+LANG_UUR = 6  # Yesplan-blokken van zoveel uur of langer gaan naar de balk 'hele dag'
+
+
+def _hours(start, end):
+    s, e = parse_datetime(start or ""), parse_datetime(end or "")
+    return (e - s).total_seconds() / 3600 if s and e else 0
 KIND_COLORS = {
     ContentItem.KIND_IMAGE: "#e32219",
     ContentItem.KIND_VIDEO: "#be1c15",
-    ContentItem.KIND_WEBPAGE: "#d9534f",
+    ContentItem.KIND_WEBPAGE: "#e8590c",
     ContentItem.KIND_TEMPLATE: "#f08a24",
-    ContentItem.KIND_DAYOVERVIEW: "#9a9a9a",
+    ContentItem.KIND_DAYOVERVIEW: "#8a8a8a",
 }
 
 
@@ -142,12 +148,16 @@ def agenda_data(request):
             end = e.get("end")
             if end and end <= start:
                 end = None
+            title = e.get("name") or "(zonder naam)"
+            # Lange blokken (opbouw, lesdagen, blokkades) in de balk 'hele dag', zodat de voorstellingen leesbaar blijven.
+            lang = _hours(start, end) >= LANG_UUR
             events.append(
                 {
                     "id": f"y{i}",
-                    "title": e.get("name") or "(zonder naam)",
-                    "start": start,
-                    "end": end,
+                    "title": f"{e.get('start_text', '')}–{e.get('end_text', '')} {title}" if lang else title,
+                    "start": e["day"] if lang else start,
+                    "end": None if lang else end,
+                    "allDay": lang,
                     "classNames": ["ev-yesplan"],
                     "extendedProps": {
                         "bron": "yesplan",
@@ -168,13 +178,15 @@ def agenda_data(request):
         can_edit = request.user.has_perm("signage.change_contentitem")
         for item in items:
             for occ in _occurrences(item, first, last):
+                if item.kind == ContentItem.KIND_DAYOVERVIEW and not occ["allDay"]:
+                    # Het dagoverzicht draait de hele dag: in de balk bovenaan in plaats van een groot blok.
+                    occ = {"start": occ["start"][:10], "allDay": True}
                 events.append(
                     {
                         **occ,
                         "id": f"i{item.pk}-{occ['start']}",
                         "title": item.title,
                         "url": reverse(change, args=[item.pk]),
-                        "backgroundColor": KIND_COLORS.get(item.kind, "#e32219"),
                         "borderColor": KIND_COLORS.get(item.kind, "#e32219"),
                         "classNames": ["ev-inhoud"],
                         "editable": can_edit and not occ["allDay"],

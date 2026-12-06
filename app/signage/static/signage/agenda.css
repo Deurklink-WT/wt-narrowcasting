@@ -1,5 +1,5 @@
 /* Agenda in het beheer, in de stijl van de Mac-agenda en wilminktheater.nl */
-#agenda-app { max-width: 1500px; }
+#agenda-app { width: 100%; }
 .agenda-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin: 0 0 8px; }
 .agenda-bar select { margin-left: 8px; min-width: 240px; height: auto; min-height: 36px; line-height: 1.4; padding: 5px 8px; border-radius: 6px; font-size: 15px; box-sizing: border-box; }
 .agenda-bar .chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
@@ -36,16 +36,25 @@
 #agenda .fc-timegrid-slot { height: 2.1em; }
 #agenda .fc-timegrid-event { border-radius: 6px; }
 
-/* Voorstellingen: zacht paars blok met donkere tekst, zoals de Mac-agenda */
-#agenda .ev-yesplan { background: #efe4f4; border: 0; border-left: 4px solid #691e7c; cursor: pointer; }
-#agenda .ev-yesplan .fc-event-main { color: #4e1460; }
-#agenda .ev-yesplan.fc-daygrid-dot-event .fc-daygrid-event-dot { border-color: #691e7c; }
-#agenda .ev-wrap { padding: 2px 4px; overflow: hidden; line-height: 1.25; }
-#agenda .ev-time { font-size: 11px; opacity: 0.8; }
+/* Blokken in de stijl van de Mac-agenda: zachte kleur, gekleurde rand links, één regel tekst */
+#agenda .fc-timegrid-event, #agenda .fc-daygrid-block-event { border-radius: 5px; border-width: 0 0 0 4px; box-shadow: none; }
+#agenda .fc-timegrid-event .fc-event-main { padding: 0; }
+#agenda .ev-wrap { padding: 2px 5px; overflow: hidden; line-height: 1.25; height: 100%; }
+#agenda .ev-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+#agenda .ev-time { font-weight: 400; opacity: 0.75; margin-right: 4px; }
 #agenda .ev-name { font-weight: 700; }
-#agenda .ev-zaal { font-size: 12px; }
-#agenda .ev-inhoud { opacity: 0.92; }
-#agenda .ev-inhoud .fc-event-main { color: #fff; }
+#agenda .ev-sub { font-size: 11px; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+#agenda .ev-yesplan { background: #efe6f4; border-color: #691e7c; cursor: pointer; }
+#agenda .ev-yesplan .fc-event-main, #agenda .ev-yesplan .fc-event-title, #agenda .ev-yesplan .fc-event-time { color: #4e1460; }
+#agenda .ev-yesplan.fc-daygrid-dot-event .fc-daygrid-event-dot { border-color: #691e7c; }
+#agenda .ev-inhoud { background: #fdecea; }
+#agenda .ev-inhoud .fc-event-main, #agenda .ev-inhoud .fc-event-title, #agenda .ev-inhoud .fc-event-time { color: #7a1410; }
+#agenda .fc-daygrid-block-event .fc-event-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#agenda .fc-daygrid-block-event .fc-event-main { padding: 1px 5px; }
+#agenda .fc-timegrid-event:hover { filter: brightness(0.97); z-index: 5 !important; }
+#agenda .fc-timegrid-col-events { margin: 0 3px; }
+#agenda .fc-event-past { opacity: 0.6; }
 
 .agenda-pop {
   position: absolute; z-index: 1000; width: 300px; background: #fff; border-radius: 10px;
