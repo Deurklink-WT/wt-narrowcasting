@@ -232,43 +232,17 @@ def build_from_yesplan(cfg, day):
     return result
 
 
-def demo_events(day):
-    def at(h, m):
-        return timezone.make_aware(datetime.combine(day, time(h, m)))
-
-    def item(name, loc, start, end, doors, pause, extra=""):
-        return {
-            "name": name,
-            "location": loc,
-            "start": at(*start).isoformat(),
-            "start_text": "%02d:%02d" % start,
-            "end": at(*end).isoformat(),
-            "end_text": "%02d:%02d" % end,
-            "doors_text": "%02d:%02d" % doors if doors else "",
-            "pause_end_text": "%02d:%02d" % pause if pause else "",
-            "extra": extra,
-            "location_ids": [],
-        }
-
-    return [
-        item("Kindervoorstelling: Dikkie Dik", "Kleine zaal", (14, 0), (15, 0), (13, 30), None, "Zonder pauze"),
-        item("Cats", "Pay zaal", (20, 0), (22, 45), (19, 15), (21, 35), "Musical"),
-        item("Herman Finkers", "Grote zaal", (20, 15), (22, 30), (19, 30), (21, 25), "Cabaret"),
-        item("Orkest van het Oosten", "Muziekcentrum", (20, 15), (22, 15), (19, 30), (21, 20), "Concert"),
-    ]
-
-
 def day_overview(force=False):
     """Dagoverzicht van vandaag, met cache en terugval op de laatst gelukte data."""
     cfg = YesplanSettings.load()
     today = timezone.localdate()
-    if cfg.demo_mode or not (cfg.base_url and cfg.api_key):
+    if not (cfg.base_url and cfg.api_key):
         return {
             "date": today.isoformat(),
             "title": cfg.title,
-            "source": "demo",
-            "error": "",
-            "events": demo_events(today),
+            "source": "niet ingesteld",
+            "error": "Yesplan is nog niet ingesteld.",
+            "events": [],
         }
 
     cache_key = f"{CACHE_KEY}-{today.isoformat()}"
@@ -308,21 +282,19 @@ def events_for_range(first_day, last_day):
     from datetime import timedelta
 
     cfg = YesplanSettings.load()
-    demo = cfg.demo_mode or not (cfg.base_url and cfg.api_key)
+    if not (cfg.base_url and cfg.api_key):
+        return [], ["Yesplan is nog niet ingesteld (adres en API-sleutel bij Yesplan-instellingen)."]
     events, errors, day = [], [], first_day
     while day <= last_day:
-        if demo:
-            day_events = demo_events(day)
-        else:
-            key = f"yesplan-agenda-{day.isoformat()}"
-            day_events = cache.get(key)
-            if day_events is None:
-                try:
-                    day_events = build_from_yesplan(cfg, day)
-                    cache.set(key, day_events, timeout=max(300, cfg.cache_minutes * 60))
-                except YesplanError as exc:
-                    errors.append(f"{day:%d-%m}: {exc}")
-                    day_events = []
+        key = f"yesplan-agenda-{day.isoformat()}"
+        day_events = cache.get(key)
+        if day_events is None:
+            try:
+                day_events = build_from_yesplan(cfg, day)
+                cache.set(key, day_events, timeout=max(300, cfg.cache_minutes * 60))
+            except YesplanError as exc:
+                errors.append(f"{day:%d-%m}: {exc}")
+                day_events = []
         for e in day_events:
             events.append({**e, "day": day.isoformat()})
         day += timedelta(days=1)

@@ -248,8 +248,7 @@
     foot.appendChild(footLeft); foot.appendChild(footRight);
     var bar = el('div', 'wt-bar'); bar.appendChild(foot);
     root.appendChild(bar);
-    if (data.source === 'demo') { footLeft.textContent = 'Voorbeeldgegevens (voorbeeldmodus)'; }
-    else if (data.error) { footLeft.textContent = 'Laatst bekende gegevens'; }
+    if (data.error) { footLeft.textContent = 'Laatst bekende gegevens'; }
 
     var pages = overviewPages(data.events || []);
     var page = 0;

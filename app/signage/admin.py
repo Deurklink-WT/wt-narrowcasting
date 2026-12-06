@@ -421,7 +421,7 @@ class YesplanSettingsAdmin(admin.ModelAdmin):
     readonly_fields = ["status", "help_links"]
     fieldsets = [
         ("Status", {"fields": ["status", "help_links"]}),
-        ("Verbinding", {"fields": ["demo_mode", "base_url", "api_key", "cache_minutes"]}),
+        ("Verbinding", {"fields": ["base_url", "api_key", "cache_minutes"]}),
         (
             "Welke velden",
             {
@@ -444,8 +444,8 @@ class YesplanSettingsAdmin(admin.ModelAdmin):
 
     @admin.display(description="status")
     def status(self, obj):
-        if obj.demo_mode:
-            return "Voorbeeldmodus: de schermen tonen voorbeeldgegevens."
+        if not (obj.base_url and obj.api_key):
+            return "Nog niet ingesteld: vul het Yesplan-adres en de API-sleutel in."
         if obj.last_error:
             return format_html('<b style="color:#c62828">{}</b>', obj.last_error)
         if obj.last_success:
@@ -476,8 +476,14 @@ def _app_list_met_agenda(request, app_label=None):
     apps = _standaard_app_list(request, app_label)
     if app_label is None and request.user.is_active and request.user.is_staff:
         url = reverse("agenda")
-        apps.insert(
-            0,
+        # Yesplan-instellingen en -zalen horen bij de planning.
+        yesplan_models = []
+        for app in apps:
+            if app["app_label"] == "signage":
+                yesplan_models = [m for m in app["models"] if m["object_name"] in ("YesplanSettings", "YesplanZaal")]
+                app["models"] = [m for m in app["models"] if m not in yesplan_models]
+        apps = [a for a in apps if a["models"]]
+        planning = (
             {
                 "name": "Planning",
                 "app_label": "planning",
@@ -492,9 +498,14 @@ def _app_list_met_agenda(request, app_label=None):
                         "add_url": None,
                         "view_only": True,
                     }
-                ],
-            },
+                ]
+                + yesplan_models,
+            }
         )
+        # Volgorde in het menu: Narrowcasting, Planning, daarna de rest (gebruikers en groepen).
+        eerst = [a for a in apps if a["app_label"] == "signage"]
+        rest = [a for a in apps if a["app_label"] != "signage"]
+        apps = eerst + [planning] + rest
     return apps
 
 

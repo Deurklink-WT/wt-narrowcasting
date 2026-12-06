@@ -1,4 +1,4 @@
-"""Zet bij een lege installatie een paar schermen en voorbeeldcontent klaar."""
+"""Zet bij een lege installatie de schermgroepen, twee schermen en het dagoverzicht klaar."""
 from django.core.management.base import BaseCommand
 
 from signage.models import ContentItem, Screen, ScreenGroup, YesplanSettings
@@ -36,15 +36,4 @@ class Command(BaseCommand):
         )
         overview.groups.set([groups["Artiesteningang"], groups["Testopstelling"]])
 
-        tpl = ContentItem.objects.create(
-            title="Voorbeeld wayfinding (sjabloon)",
-            kind=ContentItem.KIND_TEMPLATE,
-            kicker="Vandaag in de Pay zaal:",
-            heading="CATS",
-            subheading="Het meesterwerk: Andrew Lloyd Webber's wereldberoemde musical",
-            info_rows="Ingang: F\nRijen: 1 t/m 10\nStoelen: 10 t/m 32",
-            duration=10,
-            order=20,
-        )
-        tpl.groups.set([groups["Testopstelling"]])
         self.stdout.write("Voorbeeldschermen en -content aangemaakt.")

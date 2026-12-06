@@ -296,11 +296,6 @@ class ContentItem(models.Model):
 class YesplanSettings(models.Model):
     """Eén rij met de instellingen voor de Yesplan-koppeling."""
 
-    demo_mode = models.BooleanField(
-        "voorbeeldmodus",
-        default=True,
-        help_text="Aan = voorbeeldgegevens tonen in plaats van Yesplan. Zet uit zodra de koppelsleutel is ingevuld.",
-    )
     base_url = models.URLField(
         "Yesplan-adres", blank=True, help_text="Bijv. https://wilminktheater.yesplan.nl (zonder /api)"
     )

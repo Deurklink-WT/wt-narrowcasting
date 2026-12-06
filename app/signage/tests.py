@@ -20,7 +20,6 @@ class FakeResp:
 class YesplanTests(TestCase):
     def setUp(self):
         cfg = YesplanSettings.load()
-        cfg.demo_mode = False
         cfg.base_url = "https://theater.yesplan.nl"
         cfg.api_key = "geheim"
         cfg.doors_keyword = "zaal_open"
@@ -74,11 +73,13 @@ class YesplanTests(TestCase):
         self.assertEqual(len(data["events"]), 1)
         self.assertIn("401", YesplanSettings.load().last_error)
 
-    def test_demo_mode(self):
+    def test_niet_ingesteld(self):
         cfg = YesplanSettings.load()
-        cfg.demo_mode = True
+        cfg.api_key = ""
         cfg.save()
-        self.assertEqual(yesplan.day_overview()["source"], "demo")
+        data = yesplan.day_overview()
+        self.assertEqual(data["events"], [])
+        self.assertEqual(data["source"], "niet ingesteld")
 
 
 class PlaylistTests(TestCase):
@@ -212,7 +213,8 @@ class AgendaTests(TestCase):
         yesplan_ = [e for e in data["events"] if e["extendedProps"]["bron"] == "yesplan"]
         self.assertEqual(len(inhoud), 5)  # alleen ma t/m vr
         self.assertTrue(inhoud[0]["start"].startswith("2026-12-07T17:00"))
-        self.assertEqual(len(yesplan_), 7 * 4)  # voorbeeldmodus: 4 voorstellingen per dag
+        self.assertEqual(yesplan_, [])  # Yesplan niet ingesteld in de test
+        self.assertTrue(data["errors"])
 
     def test_formulier_vooringevuld(self):
         resp = self.client.get("/beheer/signage/contentitem/add/", {"start": "2026-12-07 18:00", "groups": self.group.pk})
@@ -255,3 +257,11 @@ class MDCTests(TestCase):
         with mock.patch("signage.mdc.power") as power:
             self.client.get(f"/beheer/signage/screen/{screen.pk}/bediening/uit/")
         power.assert_not_called()
+
+    def test_yesplan_onder_planning(self):
+        user = User.objects.create_superuser("menu3", "m3@example.org", "x")
+        self.client.force_login(user)
+        apps = self.client.get("/beheer/").context["app_list"]
+        self.assertEqual([a["app_label"] for a in apps], ["signage", "planning", "auth"])
+        planning = [m["object_name"] for m in apps[1]["models"]]
+        self.assertEqual(planning, ["Agenda", "YesplanSettings", "YesplanZaal"])
