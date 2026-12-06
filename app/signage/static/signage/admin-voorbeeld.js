@@ -31,7 +31,7 @@
         pk = val('id_sjabloon');
         if (!pk) { return ''; }
         p.set('inhoud', '1');
-        ['kicker', 'heading', 'subheading', 'info_rows', 'arrow', 'media'].forEach(function (f) {
+        ['kicker', 'heading', 'subheading', 'info_rows', 'arrow', 'media', 'voorstelling'].forEach(function (f) {
           var v = val('id_' + f); if (v !== null) { p.set(f, v); }
         });
       } else {

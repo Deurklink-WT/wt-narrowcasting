@@ -9,6 +9,7 @@
     var kind = sel.value;
     var show = {
       sjabloon: kind === 'template',
+      voorstelling: kind === 'template',
       media: kind === 'image' || kind === 'video' || kind === 'template',
       file: kind === 'image' || kind === 'video' || kind === 'template',
       url: kind === 'webpage',

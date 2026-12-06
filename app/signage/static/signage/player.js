@@ -233,7 +233,8 @@
       return h;
     }
     function rows(cls, withIcons) {
-      var box = el('div', cls || 'tpl-rows');
+      var n = (t.rows || []).length;
+      var box = el('div', (cls || 'tpl-rows') + (n > 5 ? ' heel-veel' : n > 3 ? ' veel' : ''));
       (t.rows || []).forEach(function (r) {
         var row = el('div', 'tpl-row');
         var icon = withIcons ? rowIcon(r.label, t.arrow) : null;

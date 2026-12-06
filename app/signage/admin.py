@@ -340,10 +340,49 @@ class ContentItemForm(forms.ModelForm):
         model = ContentItem
         fields = "__all__"
 
+    voorstelling = forms.ChoiceField(
+        label="voorstelling uit Yesplan", required=False,
+        help_text="Optioneel bij een sjabloon: titel, zaal en tijden (zaal open, aanvang, pauze, einde) komen dan "
+        "automatisch uit Yesplan en blijven bijgewerkt. Lege vanaf/tot worden ingevuld: van een uur voor zaal open tot het einde.",
+    )
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance and self.instance.pk:
             self.initial["weekdays"] = list(self.instance.weekdays or "1234567")
+            if self.instance.yesplan_event:
+                self.initial["voorstelling"] = f"{self.instance.yesplan_day}|{self.instance.yesplan_event}"
+        if "voorstelling" in self.fields:
+            self.fields["voorstelling"].choices = self._voorstellingen()
+
+    def _voorstellingen(self):
+        from datetime import date
+
+        from . import yesplan
+
+        dagen = ["ma", "di", "wo", "do", "vr", "za", "zo"]
+        choices = [("", "– geen –")]
+        self._shows = {}
+        for e in yesplan.upcoming(14):
+            key = f"{e['day']}|{e['id']}"
+            d = date.fromisoformat(e["day"])
+            choices.append((key, f"{dagen[d.weekday()]} {d:%d-%m} {e.get('start_text') or ''} · {e.get('location') or '?'} · {e['name']}"))
+            self._shows[key] = e
+        huidig = self.initial.get("voorstelling") or self.data.get("voorstelling")
+        if huidig and "|" in huidig and huidig not in self._shows:
+            # Een voorstelling buiten de komende 14 dagen (bijv. eerder deze week): die dag apart ophalen.
+            day, event_id = huidig.split("|", 1)
+            try:
+                e = yesplan.find_event(date.fromisoformat(day), event_id)
+            except ValueError:
+                e = None
+            if e:
+                d = date.fromisoformat(day)
+                choices.insert(1, (huidig, f"{dagen[d.weekday()]} {d:%d-%m} {e.get('start_text') or ''} · {e.get('location') or '?'} · {e['name']}"))
+                self._shows[huidig] = e
+            else:
+                choices.insert(1, (huidig, "(gekozen voorstelling, niet meer gevonden in Yesplan)"))
+        return choices
 
     def clean_weekdays(self):
         days = "".join(sorted(self.cleaned_data.get("weekdays") or []))
@@ -367,11 +406,28 @@ class ContentItemForm(forms.ModelForm):
                 self.add_error("file", "Gebruik MP4 (H.264).")
             elif kind != ContentItem.KIND_TEMPLATE and not (upload or chosen):
                 self.add_error("media", "Kies een bestand uit Media of upload een nieuw bestand.")
+        keuze = data.get("voorstelling") or ""
+        show = getattr(self, "_shows", {}).get(keuze)
+        if kind == ContentItem.KIND_TEMPLATE and show:
+            from datetime import timedelta
+
+            from django.utils.dateparse import parse_datetime
+
+            # Tijdvak automatisch: een uur voor zaal open (of aanvang) tot het einde van de voorstelling.
+            begin = parse_datetime(show.get("start") or "")
+            einde = parse_datetime(show.get("end") or "") or (begin + timedelta(hours=3) if begin else None)
+            if begin and show.get("doors_text"):
+                h, m = map(int, show["doors_text"].split(":"))
+                begin = begin.replace(hour=h, minute=m)
+            if begin and not data.get("start"):
+                data["start"] = begin - timedelta(hours=1)
+            if einde and not data.get("end"):
+                data["end"] = einde
         if kind == ContentItem.KIND_TEMPLATE:
             sj = data.get("sjabloon")
             if not sj:
                 self.add_error("sjabloon", "Kies een sjabloon. Nieuwe sjablonen maak je bij Narrowcasting › Sjablonen.")
-            elif not (data.get("heading") or sj.heading):
+            elif not (data.get("heading") or sj.heading or keuze):
                 self.add_error("heading", "Vul een kop in (dit sjabloon heeft geen standaardkop).")
         if kind == ContentItem.KIND_WEBPAGE and not data.get("url"):
             self.add_error("url", "Vul het webadres in.")
@@ -403,7 +459,7 @@ class ContentItemAdmin(admin.ModelAdmin):
     actions = ["duplicate"]
     fieldsets = [
         (None, {"fields": ["title", "kind", "is_active", "preview_links"]}),
-        ("Inhoud", {"fields": ["sjabloon", "media", "file", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
+        ("Inhoud", {"fields": ["sjabloon", "voorstelling", "media", "file", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
         (
             "Teksten (bij huisstijl-sjabloon; bij RSS en OV alleen de kop)",
             {"fields": ["kicker", "heading", "subheading", "info_rows", "arrow"], "classes": ["collapse"]},
@@ -509,6 +565,12 @@ class ContentItemAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         if not obj.created_by_id:
             obj.created_by = request.user
+        keuze = form.cleaned_data.get("voorstelling") or ""
+        if obj.kind == ContentItem.KIND_TEMPLATE and "|" in keuze:
+            day, event_id = keuze.split("|", 1)
+            obj.yesplan_day, obj.yesplan_event = day, event_id
+        else:
+            obj.yesplan_day, obj.yesplan_event = None, ""
         super().save_model(request, obj, form, change)
         # Een los geüpload bestand komt ook in de mediabibliotheek, zodat je het later opnieuw kunt kiezen.
         if obj.file and not obj.media_id and "file" in form.changed_data:

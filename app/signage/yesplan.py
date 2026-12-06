@@ -216,6 +216,7 @@ def build_from_yesplan(cfg, day):
         end = ev.get(cfg.end_field) or ev.get("endtime")
         result.append(
             {
+                "id": str(ev.get("id") or ""),
                 "name": ev.get("name") or "",
                 "location": _location_names(ev, names),
                 "location_ids": [str(l.get("id")) for l in ev.get("locations") or [] if l.get("id")],
@@ -299,6 +300,38 @@ def events_for_range(first_day, last_day):
             events.append({**e, "day": day.isoformat()})
         day += timedelta(days=1)
     return events, errors
+
+
+def upcoming(days=14):
+    """Voorstellingen van vandaag en de komende dagen, voor de keuzelijst bij Inhoud.
+    Stopt bij de eerste fout, zodat een storing bij Yesplan het formulier niet traag maakt."""
+    from datetime import timedelta
+
+    cfg = YesplanSettings.load()
+    if not (cfg.base_url and cfg.api_key):
+        return []
+    out, day = [], timezone.localdate()
+    for _ in range(days):
+        key = f"yesplan-agenda-{day.isoformat()}"
+        day_events = cache.get(key)
+        if day_events is None:
+            try:
+                day_events = build_from_yesplan(cfg, day)
+                cache.set(key, day_events, timeout=max(300, cfg.cache_minutes * 60))
+            except YesplanError as exc:
+                log.warning("Yesplan-keuzelijst: %s", exc)
+                break
+        out += [{**e, "day": day.isoformat()} for e in day_events if e.get("id")]
+        day += timedelta(days=1)
+    return out
+
+
+def find_event(day, event_id):
+    """Eén voorstelling terugvinden (met de actuele tijden uit Yesplan)."""
+    if not (day and event_id):
+        return None
+    events, _ = events_for_range(day, day)
+    return next((e for e in events if e.get("id") == str(event_id)), None)
 
 
 def in_zalen(events, zalen):

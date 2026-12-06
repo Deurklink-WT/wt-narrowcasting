@@ -264,3 +264,16 @@ html, body {
 #stage.landscape .tpl-exit-pijl { width: 420px; height: 420px; margin: 0; flex: none; }
 #stage.landscape .tpl-uitgang .tpl-heading { font-size: 120px; }
 #stage.landscape .tpl-promotie .tpl-heading { font-size: 96px; }
+
+/* Veel informatieregels (bijv. met tijden uit Yesplan): compacter */
+.tpl-rows.veel .tpl-row { padding: 14px 0; }
+.tpl-rows.veel .tpl-label { font-size: 30px; }
+.tpl-rows.veel .tpl-value { font-size: 60px; }
+.tpl-rows.veel .tpl-icon { width: 80px; height: 80px; }
+.tpl-rows.heel-veel .tpl-row { padding: 8px 0; }
+.tpl-rows.heel-veel .tpl-label { font-size: 26px; }
+.tpl-rows.heel-veel .tpl-value { font-size: 48px; }
+.tpl-rows.heel-veel .tpl-icon { width: 64px; height: 64px; }
+.tpl-rows.veel .tpl-row.met-icoon, .tpl-rows.heel-veel .tpl-row.met-icoon { gap: 36px; }
+#stage.landscape .tpl-rows.veel .tpl-value { font-size: 50px; }
+#stage.landscape .tpl-rows.heel-veel .tpl-value { font-size: 40px; }

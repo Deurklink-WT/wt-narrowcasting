@@ -63,6 +63,7 @@ def serialize_item(item, request):
         data["modified"] = data["modified"] + "|" + "|".join(f"{d['time']}{d['delay']}{d['track']}" for d in dep["items"])
     if item.kind == ContentItem.KIND_TEMPLATE:
         sj = item._sj()
+        show = yesplan.find_event(item.yesplan_day, item.yesplan_event) if item.yesplan_event else None
         data["template"] = {
             "layout": sj.layout if sj else "wayfinding",
             "color": sj.color if sj else "paars",
@@ -74,6 +75,17 @@ def serialize_item(item, request):
             "subheading": item.text("subheading"),
             "rows": item.info_rows_list(),
         }
+        if show:
+            # Gekoppelde voorstelling: titel, zaal en actuele tijden uit Yesplan.
+            t = data["template"]
+            t["heading"] = item.heading or show["name"] or t["heading"]
+            if not item.kicker and show.get("location"):
+                t["kicker"] = f"Vandaag in de {show['location']}:"
+            for label, key in (("Zaal open", "doors_text"), ("Aanvang", "start_text"),
+                               ("Einde pauze", "pause_end_text"), ("Einde", "end_text")):
+                if show.get(key):
+                    t["rows"].append({"label": label, "value": show[key]})
+            data["modified"] += "|" + "|".join(show.get(k) or "" for k in ("name", "doors_text", "start_text", "end_text"))
         if sj:
             data["modified"] += f"|sj{sj.pk}"
     return data
@@ -216,6 +228,14 @@ def _sjabloon_item(sj, request):
                 setattr(target, f, g[f][:500])
         if "arrow" in g:
             item.arrow = g["arrow"]
+        if "|" in g.get("voorstelling", ""):
+            from datetime import date
+
+            day, event_id = g["voorstelling"].split("|", 1)
+            try:
+                item.yesplan_day, item.yesplan_event = date.fromisoformat(day), event_id
+            except ValueError:
+                pass
         if g.get("media", "").isdigit():
             media = MediaFile.objects.filter(pk=g["media"], kind="image").first()
             if g.get("inhoud") == "1":
@@ -227,6 +247,8 @@ def _sjabloon_item(sj, request):
     # Velden die nergens zijn ingevuld tonen voorbeeldtekst, zodat je ziet hoe het eruitziet.
     voorbeeld = dict(zip(TEKSTVELDEN, VOORBEELDTEKST.get(sj.layout, VOORBEELDTEKST["wayfinding"])))
     for f in TEKSTVELDEN:
+        if item.yesplan_event:
+            continue  # titel, zaal en tijden komen uit Yesplan
         if not getattr(item, f) and not getattr(sj, f):
             setattr(item, f, voorbeeld[f].replace("|", chr(10)))
     return serialize_item(item, request)

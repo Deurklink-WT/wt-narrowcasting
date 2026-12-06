@@ -553,3 +553,39 @@ class LiveVoorbeeldTests(TestCase):
         t = r["items"][0]["template"]
         self.assertEqual((t["kicker"], t["heading"], t["rows"][0]["label"]), ("Foyerbar", "Wijnkaart", "Rood"))
         self.assertEqual(self.client.get("/voorbeeld/sjabloon/0/?live=1&layout=promotie").status_code, 200)
+
+
+class VoorstellingKoppelenTests(TestCase):
+    SHOW = {"id": "77", "name": "CATS", "location": "PAY. Zaal", "location_ids": [], "start": "2026-12-12T20:15:00+01:00",
+            "start_text": "20:15", "end": "2026-12-12T22:45:00+01:00", "end_text": "22:45", "doors_text": "19:30",
+            "pause_end_text": "21:30", "extra": "", "day": "2026-12-12"}
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser("vk", "vk@example.org", "x"))
+
+    def test_kiezen_en_tijden(self):
+        from .models import Sjabloon
+
+        sj = Sjabloon.objects.get(name="Wayfinding voorstelling")
+        group = ScreenGroup.objects.create(name="Foyer")
+        with mock.patch("signage.yesplan.upcoming", return_value=[self.SHOW]):
+            r = self.client.get("/beheer/signage/contentitem/add/", {"kind": "template", "voorstelling": "2026-12-12|77"})
+            self.assertContains(r, "PAY. Zaal · CATS")
+            r = self.client.post("/beheer/signage/contentitem/add/", {
+                "title": "Wayfinding CATS", "kind": "template", "is_active": "on", "duration": 10, "orientation": "all",
+                "rss_count": 5, "order": 100, "weekdays": list("1234567"), "groups": [group.pk],
+                "sjabloon": sj.pk, "voorstelling": "2026-12-12|77", "info_rows": "Ingang: F",
+            })
+        self.assertEqual(r.status_code, 302, r.content[-3000:])
+        item = ContentItem.objects.get(title="Wayfinding CATS")
+        self.assertEqual((str(item.yesplan_day), item.yesplan_event), ("2026-12-12", "77"))
+        self.assertEqual(timezone.localtime(item.start).strftime("%H:%M"), "18:30")
+        self.assertEqual(timezone.localtime(item.end).strftime("%H:%M"), "22:45")
+        from .views import serialize_item
+        from django.test import RequestFactory
+
+        with mock.patch("signage.yesplan.find_event", return_value=self.SHOW):
+            t = serialize_item(item, RequestFactory().get("/"))["template"]
+        self.assertEqual(t["heading"], "CATS")
+        self.assertEqual(t["kicker"], "Vandaag in de PAY. Zaal:")
+        self.assertEqual([r["label"] for r in t["rows"]], ["Ingang", "Zaal open", "Aanvang", "Einde pauze", "Einde"])

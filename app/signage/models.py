@@ -379,6 +379,8 @@ class ContentItem(models.Model):
         MediaFile, verbose_name="uit de mediabibliotheek", null=True, blank=True, on_delete=models.PROTECT,
         related_name="items", help_text="Kies een afbeelding of video uit Media, of upload hieronder een nieuw bestand.",
     )
+    yesplan_event = models.CharField("voorstelling (Yesplan-id)", max_length=64, blank=True, editable=False)
+    yesplan_day = models.DateField("dag van de voorstelling", null=True, blank=True, editable=False)
     arrow = models.CharField("pijl", max_length=10, choices=ARROW_CHOICES, blank=True,
                              help_text="Bij wayfinding en uitgang: welke kant op?")
     url = models.URLField(

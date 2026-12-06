@@ -51,7 +51,7 @@
     <h3 class="pop-title"></h3>
     <div class="pop-extra"></div>
     <dl class="pop-times"></dl>
-    {% if can_add %}<a class="button pop-make" href="#">Mededeling maken voor deze voorstelling</a>{% endif %}
+    {% if can_add %}<a class="button pop-make" href="#">Wayfinding maken voor deze voorstelling</a>{% endif %}
   </div>
 </div>
 {{ add_url|json_script:"agenda-add-url" }}
@@ -61,6 +61,7 @@
 (function () {
   'use strict';
   var ADD_URL = JSON.parse(document.getElementById('agenda-add-url').textContent);
+  var WAYFINDING_ID = {{ wayfinding_id|default:"null" }};
   var CAN_ADD = {{ can_add|yesno:"true,false" }};
   var filterSel = document.getElementById('agenda-filter');
   var chkY = document.getElementById('toon-yesplan');
@@ -296,7 +297,10 @@
       if (make) {
         var start = new Date(ev.start.getTime() - 2 * 3600 * 1000);
         var end = ev.end || new Date(ev.start.getTime() + 3 * 3600 * 1000);
-        make.href = ADD_URL + '?kind=template' +
+        make.href = p.yid ? ADD_URL + '?kind=template' +
+          '&title=' + encodeURIComponent('Wayfinding ' + ev.title) +
+          '&voorstelling=' + encodeURIComponent(p.yid) + (WAYFINDING_ID ? '&sjabloon=' + WAYFINDING_ID : '') + targetParams()
+          : ADD_URL + '?kind=template' +
           '&title=' + encodeURIComponent('Mededeling ' + ev.title) +
           '&kicker=' + encodeURIComponent(p.zaal ? 'Vandaag in de ' + p.zaal + ':' : 'Vandaag:') +
           '&heading=' + encodeURIComponent(ev.title) +
@@ -328,7 +332,7 @@
   pop.querySelector('.pop-close').addEventListener('click', hidePop);
   var makeBtn = pop.querySelector('.pop-make');
   if (makeBtn) {
-    makeBtn.addEventListener('click', function (e) { e.preventDefault(); openForm(makeBtn.getAttribute('href'), 'Mededeling maken'); });
+    makeBtn.addEventListener('click', function (e) { e.preventDefault(); openForm(makeBtn.getAttribute('href'), 'Wayfinding maken'); });
   }
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { if (!modal.hidden) { closeForm(false); } else { hidePop(); } }

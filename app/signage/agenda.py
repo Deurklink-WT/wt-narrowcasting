@@ -75,6 +75,14 @@ def _items_and_zalen(kind, obj, user):
     return items.distinct(), zalen
 
 
+def _wayfinding_id():
+    from .models import Sjabloon
+
+    qs = Sjabloon.objects.filter(is_active=True, layout="wayfinding")
+    sj = qs.filter(name__icontains="voorstelling").first() or qs.first()
+    return sj.pk if sj else None
+
+
 def _occurrences(item, first, last):
     """Het item als blokken per dag, volgens vanaf/tot, dagen en tijdvak."""
     tz = timezone.get_current_timezone()
@@ -139,6 +147,7 @@ def agenda(request):
         "zalen": sorted(YesplanZaal.objects.filter(is_active=True), key=lambda z: z.sort_key()),
         "add_url": reverse("admin:signage_contentitem_add"),
         "can_add": request.user.has_perm("signage.add_contentitem"),
+        "wayfinding_id": _wayfinding_id(),
     }
     return render(request, "signage/agenda.html", context)
 
@@ -176,6 +185,7 @@ def agenda_data(request):
                     "classNames": ["ev-yesplan"],
                     "extendedProps": {
                         "bron": "yesplan",
+                        "yid": f"{e['day']}|{e['id']}" if e.get("id") else "",
                         "zaal": e.get("location", ""),
                         "aanvang": e.get("start_text", ""),
                         "einde": e.get("end_text", ""),
