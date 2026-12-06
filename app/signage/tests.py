@@ -179,3 +179,11 @@ class AgendaZalenTests(TestCase):
         self.assertEqual(str(mc), "Grote Zaal")
         wt = YesplanZaal(code="WTUZ", description="Wilminktheater - Urenco Zaal", display_name="Urenco Zaal")
         self.assertEqual(str(wt), "Urenco Zaal")
+
+
+class YesplanTijdTests(TestCase):
+    def test_alleen_tijd_krijgt_datum(self):
+        from datetime import date
+
+        iso = yesplan._iso("20:15", date(2026, 12, 6))
+        self.assertTrue(iso.startswith("2026-12-06T20:15"))

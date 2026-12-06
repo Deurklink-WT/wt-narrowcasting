@@ -54,8 +54,11 @@ def _hhmm(value):
     return str(value).strip() if value not in (None, "") else ""
 
 
-def _iso(value):
+def _iso(value, day=None):
     parsed = _parse_dt(value)
+    if isinstance(parsed, time) and day:
+        # Yesplan geeft soms alleen een tijd (bijv. '20:15'): koppelen aan de dag zelf.
+        parsed = timezone.make_aware(datetime.combine(day, parsed))
     return parsed.isoformat() if isinstance(parsed, datetime) else None
 
 
@@ -216,9 +219,9 @@ def build_from_yesplan(cfg, day):
                 "name": ev.get("name") or "",
                 "location": _location_names(ev, names),
                 "location_ids": [str(l.get("id")) for l in ev.get("locations") or [] if l.get("id")],
-                "start": _iso(start),
+                "start": _iso(start, day),
                 "start_text": _hhmm(start),
-                "end": _iso(end),
+                "end": _iso(end, day),
                 "end_text": _hhmm(end),
                 "doors_text": _hhmm(custom.get(cfg.doors_keyword)) if cfg.doors_keyword else "",
                 "pause_end_text": _hhmm(custom.get(cfg.pause_end_keyword)) if cfg.pause_end_keyword else "",
