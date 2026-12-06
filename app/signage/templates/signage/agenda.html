@@ -1,0 +1,178 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'signage/agenda.css' %}">{% endblock %}
+{% block extrahead %}{{ block.super }}
+<script src="{% static 'signage/fullcalendar/index.global.min.js' %}"></script>
+<script src="{% static 'signage/fullcalendar/nl.global.min.js' %}"></script>
+{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Beheer</a> › Agenda</div>{% endblock %}
+{% block content %}
+<div id="agenda-app">
+  <div class="agenda-bar">
+    <label>Bekijk voor
+      <select id="agenda-filter">
+        <option value="">Alles</option>
+        {% if groups %}<optgroup label="Schermgroepen">{% for g in groups %}<option value="groep:{{ g.pk }}">{{ g.name }}</option>{% endfor %}</optgroup>{% endif %}
+        {% if screens %}<optgroup label="Schermen">{% for s in screens %}<option value="scherm:{{ s.pk }}">{{ s.name }}</option>{% endfor %}</optgroup>{% endif %}
+        {% if zalen %}<optgroup label="Zalen">{% for z in zalen %}<option value="zaal:{{ z.pk }}">{{ z }}</option>{% endfor %}</optgroup>{% endif %}
+      </select>
+    </label>
+    <label class="chk"><input type="checkbox" id="toon-yesplan" checked> <span class="dot dot-yesplan"></span> Voorstellingen (Yesplan)</label>
+    <label class="chk"><input type="checkbox" id="toon-inhoud" checked> <span class="dot dot-inhoud"></span> Geplande inhoud</label>
+    <span id="agenda-status" class="agenda-status"></span>
+  </div>
+  {% if can_add %}<p class="agenda-hint">Sleep over een leeg stuk in de agenda om iets nieuws te plannen. Klik op een voorstelling om er een mededeling voor te maken.</p>{% endif %}
+  <div id="agenda"></div>
+  <div id="agenda-pop" class="agenda-pop" hidden>
+    <button type="button" class="pop-close" aria-label="Sluiten">×</button>
+    <div class="pop-zaal"></div>
+    <h3 class="pop-title"></h3>
+    <div class="pop-extra"></div>
+    <dl class="pop-times"></dl>
+    {% if can_add %}<a class="button pop-make" href="#">Mededeling maken voor deze voorstelling</a>{% endif %}
+  </div>
+</div>
+{{ add_url|json_script:"agenda-add-url" }}
+<script>
+(function () {
+  'use strict';
+  var ADD_URL = JSON.parse(document.getElementById('agenda-add-url').textContent);
+  var CAN_ADD = {{ can_add|yesno:"true,false" }};
+  var filterSel = document.getElementById('agenda-filter');
+  var chkY = document.getElementById('toon-yesplan');
+  var chkI = document.getElementById('toon-inhoud');
+  var status = document.getElementById('agenda-status');
+  var pop = document.getElementById('agenda-pop');
+
+  try {
+    var saved = JSON.parse(localStorage.getItem('wtnc-agenda') || '{}');
+    if (saved.f !== undefined && filterSel.querySelector('option[value="' + saved.f + '"]')) { filterSel.value = saved.f; }
+    if (saved.y === false) { chkY.checked = false; }
+    if (saved.i === false) { chkI.checked = false; }
+  } catch (e) {}
+  function remember(view) {
+    try {
+      localStorage.setItem('wtnc-agenda', JSON.stringify({
+        f: filterSel.value, y: chkY.checked, i: chkI.checked, v: view || (cal && cal.view.type)
+      }));
+    } catch (e) {}
+  }
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function local(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function targetParams() {
+    var f = filterSel.value.split(':');
+    if (f[0] === 'groep') { return '&groups=' + f[1]; }
+    if (f[0] === 'scherm') { return '&screens=' + f[1]; }
+    return '';
+  }
+  function hidePop() { pop.hidden = true; }
+
+  var initialView = 'timeGridWeek';
+  try { initialView = JSON.parse(localStorage.getItem('wtnc-agenda') || '{}').v || initialView; } catch (e) {}
+
+  var cal = new FullCalendar.Calendar(document.getElementById('agenda'), {
+    locale: 'nl',
+    firstDay: 1,
+    initialView: initialView,
+    headerToolbar: { left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,dayGridMonth' },
+    buttonText: { today: 'Vandaag', day: 'Dag', week: 'Week', month: 'Maand' },
+    allDayText: 'hele dag',
+    height: 'auto',
+    expandRows: true,
+    slotMinTime: '07:00:00',
+    slotMaxTime: '24:00:00',
+    scrollTime: '12:00:00',
+    slotDuration: '00:30:00',
+    nowIndicator: true,
+    weekNumbers: true,
+    weekText: 'wk',
+    dayMaxEvents: 4,
+    eventTimeFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
+    slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
+    selectable: CAN_ADD,
+    selectMirror: true,
+    events: function (info, ok, fail) {
+      status.textContent = 'Laden…';
+      var url = '{% url "agenda_data" %}?start=' + encodeURIComponent(info.startStr) +
+        '&end=' + encodeURIComponent(info.endStr) + '&f=' + encodeURIComponent(filterSel.value) +
+        '&yesplan=' + (chkY.checked ? 1 : 0) + '&inhoud=' + (chkI.checked ? 1 : 0);
+      fetch(url, { credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) { throw new Error('fout ' + r.status); } return r.json(); })
+        .then(function (data) {
+          status.textContent = data.errors.length ? 'Yesplan gaf een fout: ' + data.errors[0] : '';
+          status.className = 'agenda-status' + (data.errors.length ? ' error' : '');
+          ok(data.events);
+        })
+        .catch(function (err) { status.textContent = 'Agenda kon niet laden (' + err.message + ').'; status.className = 'agenda-status error'; fail(err); });
+    },
+    eventDidMount: function (arg) {
+      var p = arg.event.extendedProps;
+      arg.el.title = p.bron === 'yesplan'
+        ? [arg.event.title, p.zaal, p.aanvang && ('aanvang ' + p.aanvang)].filter(Boolean).join(' · ')
+        : [arg.event.title, p.soort, 'op: ' + p.op].join(' · ');
+    },
+    eventContent: function (arg) {
+      if (arg.event.extendedProps.bron !== 'yesplan' || arg.view.type === 'dayGridMonth') { return true; }
+      var wrap = document.createElement('div');
+      wrap.className = 'ev-wrap';
+      var t = document.createElement('div'); t.className = 'ev-time'; t.textContent = arg.timeText; wrap.appendChild(t);
+      var n = document.createElement('div'); n.className = 'ev-name'; n.textContent = arg.event.title; wrap.appendChild(n);
+      var z = document.createElement('div'); z.className = 'ev-zaal'; z.textContent = arg.event.extendedProps.zaal; wrap.appendChild(z);
+      return { domNodes: [wrap] };
+    },
+    eventClick: function (arg) {
+      var ev = arg.event, p = ev.extendedProps;
+      if (p.bron !== 'yesplan') { return; } // inhoud: de link opent het item
+      arg.jsEvent.preventDefault();
+      pop.querySelector('.pop-zaal').textContent = p.zaal;
+      pop.querySelector('.pop-title').textContent = ev.title;
+      pop.querySelector('.pop-extra').textContent = p.extra || '';
+      var dl = pop.querySelector('.pop-times'); dl.innerHTML = '';
+      [['zaal open', p.zaal_open], ['aanvang', p.aanvang], ['einde pauze', p.einde_pauze], ['einde', p.einde]].forEach(function (r) {
+        if (!r[1]) { return; }
+        var dt = document.createElement('dt'); dt.textContent = r[0];
+        var dd = document.createElement('dd'); dd.textContent = r[1];
+        dl.appendChild(dt); dl.appendChild(dd);
+      });
+      var make = pop.querySelector('.pop-make');
+      if (make) {
+        var start = new Date(ev.start.getTime() - 2 * 3600 * 1000);
+        var end = ev.end || new Date(ev.start.getTime() + 3 * 3600 * 1000);
+        make.href = ADD_URL + '?kind=template' +
+          '&title=' + encodeURIComponent('Mededeling ' + ev.title) +
+          '&kicker=' + encodeURIComponent(p.zaal ? 'Vandaag in de ' + p.zaal + ':' : 'Vandaag:') +
+          '&heading=' + encodeURIComponent(ev.title) +
+          '&subheading=' + encodeURIComponent(p.extra || '') +
+          '&start=' + encodeURIComponent(local(start)) + '&end=' + encodeURIComponent(local(end)) + targetParams();
+      }
+      var box = arg.el.getBoundingClientRect();
+      pop.hidden = false;
+      var left = Math.min(window.scrollX + box.right + 8, window.scrollX + document.documentElement.clientWidth - pop.offsetWidth - 12);
+      if (left < window.scrollX + box.right + 8) { left = Math.max(12, window.scrollX + box.left - pop.offsetWidth - 8); }
+      pop.style.left = left + 'px';
+      pop.style.top = (window.scrollY + box.top) + 'px';
+    },
+    select: function (sel) {
+      var start = sel.start, end = sel.end;
+      if (sel.allDay) { end = new Date(end.getTime() - 60 * 1000); }
+      window.location.href = ADD_URL + '?start=' + encodeURIComponent(local(start)) +
+        '&end=' + encodeURIComponent(local(end)) + targetParams();
+    },
+    datesSet: function (arg) { hidePop(); remember(arg.view.type); }
+  });
+  cal.render();
+
+  [filterSel, chkY, chkI].forEach(function (el) {
+    el.addEventListener('change', function () { remember(); hidePop(); cal.refetchEvents(); });
+  });
+  pop.querySelector('.pop-close').addEventListener('click', hidePop);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { hidePop(); } });
+  document.addEventListener('click', function (e) {
+    if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('.fc-event')) { hidePop(); }
+  });
+})();
+</script>
+{% endblock %}

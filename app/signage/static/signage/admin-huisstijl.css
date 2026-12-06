@@ -73,3 +73,13 @@ body.login { background: var(--wt-lavendel); }
 .login #site-name a { justify-content: center; }
 
 .theme-toggle { display: none !important; }
+
+/* Snelkoppeling op de startpagina van het beheer */
+.wt-agenda-tegel {
+  display: flex; align-items: center; gap: 16px; background: #691e7c; color: #fff !important;
+  border-radius: 10px; padding: 16px 20px; margin: 0 0 20px; text-decoration: none !important;
+}
+.wt-agenda-tegel:hover { background: #4e1460; }
+.wt-agenda-tegel b { font-size: 18px; display: block; }
+.wt-agenda-tegel span { opacity: 0.85; }
+.wt-agenda-tegel .ico { font-size: 34px; }

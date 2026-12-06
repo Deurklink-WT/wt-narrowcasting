@@ -301,6 +301,20 @@ class ContentItemAdmin(admin.ModelAdmin):
             form.base_fields["groups"].required = True
         return form
 
+    def get_changeform_initial_data(self, request):
+        """Vanuit de agenda: start/eind als '2026-12-06 14:00' meegeven."""
+        from django.utils.dateparse import parse_datetime
+
+        initial = super().get_changeform_initial_data(request)
+        for name in ("start", "end"):
+            value = request.GET.get(name)
+            dt = parse_datetime(value) if value else None
+            if dt:
+                initial[name] = timezone.make_aware(dt) if timezone.is_naive(dt) else dt
+            else:
+                initial.pop(name, None)
+        return initial
+
     def save_model(self, request, obj, form, change):
         if not obj.created_by_id:
             obj.created_by = request.user

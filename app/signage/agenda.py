@@ -1,0 +1,183 @@
+"""Agenda in het beheer: een weekoverzicht (zoals de Agenda-app van de Mac) met
+de voorstellingen uit Yesplan en de geplande inhoud per scherm of schermgroep."""
+from datetime import datetime, time, timedelta
+
+from django.contrib import admin
+from django.contrib.admin.views.decorators import staff_member_required
+from django.db.models import Q
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
+from django.views.decorators.cache import never_cache
+
+from . import yesplan
+from .admin import allowed_groups, can_manage_all
+from .models import ContentItem, Screen, ScreenGroup, YesplanZaal
+
+MAX_DAYS = 45
+KIND_COLORS = {
+    ContentItem.KIND_IMAGE: "#e32219",
+    ContentItem.KIND_VIDEO: "#be1c15",
+    ContentItem.KIND_WEBPAGE: "#d9534f",
+    ContentItem.KIND_TEMPLATE: "#f08a24",
+    ContentItem.KIND_DAYOVERVIEW: "#9a9a9a",
+}
+
+
+def _to_date(value):
+    """FullCalendar stuurt '2026-12-07T00:00:00+01:00' of '2026-12-07'."""
+    if not value:
+        return None
+    dt = parse_datetime(value)
+    if dt:
+        return timezone.localtime(dt).date() if timezone.is_aware(dt) else dt.date()
+    return parse_date(value[:10])
+
+
+def _parse_filter(value, user):
+    """'groep:3', 'scherm:2' of 'zaal:5' omzetten naar (soort, object)."""
+    kind, _, pk = (value or "").partition(":")
+    if not pk.isdigit():
+        return "", None
+    if kind == "groep":
+        obj = allowed_groups(user).filter(pk=pk).first()
+    elif kind == "scherm":
+        obj = Screen.objects.select_related("group").filter(pk=pk).first()
+    elif kind == "zaal":
+        obj = YesplanZaal.objects.filter(pk=pk).first()
+    else:
+        obj = None
+    return (kind, obj) if obj else ("", None)
+
+
+def _items_and_zalen(kind, obj, user):
+    items = ContentItem.objects.filter(is_active=True).prefetch_related("groups", "screens")
+    if not can_manage_all(user):
+        items = items.filter(groups__in=allowed_groups(user))
+    zalen = []
+    if kind == "groep":
+        items = items.filter(Q(groups=obj) | Q(screens__group=obj))
+        zalen = list(obj.zalen.all())
+    elif kind == "scherm":
+        items = items.filter(Q(screens=obj) | Q(groups__screens=obj))
+        zalen = obj.agenda_zalen()
+    elif kind == "zaal":
+        items = items.filter(Q(groups__zalen=obj) | Q(screens__zalen=obj) | Q(screens__group__zalen=obj))
+        zalen = [obj]
+    return items.distinct(), zalen
+
+
+def _occurrences(item, first, last):
+    """Het item als blokken per dag, volgens vanaf/tot, dagen en tijdvak."""
+    tz = timezone.get_current_timezone()
+    start = timezone.localtime(item.start) if item.start else None
+    end = timezone.localtime(item.end) if item.end else None
+    day = first
+    while day <= last:
+        this = day
+        day += timedelta(days=1)
+        if start and start.date() > this or end and end.date() < this:
+            continue
+        if str(this.isoweekday()) not in (item.weekdays or "1234567"):
+            continue
+        if item.time_from or item.time_to:
+            s = datetime.combine(this, item.time_from or time(0, 0), tzinfo=tz)
+            e = datetime.combine(this, item.time_to or time(23, 59), tzinfo=tz)
+            if e <= s:
+                e = datetime.combine(this, time(23, 59), tzinfo=tz)
+        elif start and start.date() == this and start.time() != time(0, 0):
+            s, e = start, datetime.combine(this, time(23, 59), tzinfo=tz)
+        elif end and end.date() == this and end.time() != time(23, 59):
+            s, e = datetime.combine(this, time(0, 0), tzinfo=tz), end
+        else:
+            yield {"start": this.isoformat(), "allDay": True}
+            continue
+        if start:
+            s = max(s, start)
+        if end:
+            e = min(e, end)
+        if e > s:
+            yield {"start": s.isoformat(), "end": e.isoformat(), "allDay": False}
+
+
+def _target_text(item):
+    names = [g.name for g in item.groups.all()] + [s.name for s in item.screens.all()]
+    return ", ".join(names) or "nergens"
+
+
+@staff_member_required
+@never_cache
+def agenda(request):
+    context = {
+        **admin.site.each_context(request),
+        "title": "Agenda",
+        "groups": allowed_groups(request.user).order_by("name"),
+        "screens": Screen.objects.filter(is_active=True).order_by("name") if can_manage_all(request.user) else [],
+        "zalen": sorted(YesplanZaal.objects.filter(is_active=True), key=lambda z: z.sort_key()),
+        "add_url": reverse("admin:signage_contentitem_add"),
+        "can_add": request.user.has_perm("signage.add_contentitem"),
+    }
+    return render(request, "signage/agenda.html", context)
+
+
+@staff_member_required
+@never_cache
+def agenda_data(request):
+    first = _to_date(request.GET.get("start")) or timezone.localdate()
+    last = (_to_date(request.GET.get("end")) or first + timedelta(days=7)) - timedelta(days=1)
+    last = min(max(last, first), first + timedelta(days=MAX_DAYS))
+    kind, obj = _parse_filter(request.GET.get("f"), request.user)
+    items, zalen = _items_and_zalen(kind, obj, request.user)
+
+    events = []
+    if request.GET.get("yesplan", "1") == "1":
+        shows, errors = yesplan.events_for_range(first, last)
+        for i, e in enumerate(yesplan.in_zalen(shows, zalen)):
+            start = e.get("start") or f"{e['day']}T00:00:00"
+            end = e.get("end")
+            if end and end <= start:
+                end = None
+            events.append(
+                {
+                    "id": f"y{i}",
+                    "title": e.get("name") or "(zonder naam)",
+                    "start": start,
+                    "end": end,
+                    "classNames": ["ev-yesplan"],
+                    "extendedProps": {
+                        "bron": "yesplan",
+                        "zaal": e.get("location", ""),
+                        "aanvang": e.get("start_text", ""),
+                        "einde": e.get("end_text", ""),
+                        "zaal_open": e.get("doors_text", ""),
+                        "einde_pauze": e.get("pause_end_text", ""),
+                        "extra": e.get("extra", ""),
+                    },
+                }
+            )
+    else:
+        errors = []
+
+    if request.GET.get("inhoud", "1") == "1":
+        change = "admin:signage_contentitem_change"
+        for item in items:
+            for occ in _occurrences(item, first, last):
+                events.append(
+                    {
+                        **occ,
+                        "id": f"i{item.pk}-{occ['start']}",
+                        "title": item.title,
+                        "url": reverse(change, args=[item.pk]),
+                        "backgroundColor": KIND_COLORS.get(item.kind, "#e32219"),
+                        "borderColor": KIND_COLORS.get(item.kind, "#e32219"),
+                        "classNames": ["ev-inhoud"],
+                        "extendedProps": {
+                            "bron": "inhoud",
+                            "soort": item.get_kind_display(),
+                            "op": _target_text(item),
+                        },
+                    }
+                )
+    return JsonResponse({"events": events, "errors": errors})

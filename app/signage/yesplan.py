@@ -300,20 +300,55 @@ def day_overview(force=False):
         return data
 
 
+def events_for_range(first_day, last_day):
+    """Voorstellingen per dag voor de agenda in het beheer. Geeft (events, fouten) terug.
+
+    Elke dag wordt apart gecachet, zodat bladeren door weken Yesplan niet overbelast.
+    """
+    from datetime import timedelta
+
+    cfg = YesplanSettings.load()
+    demo = cfg.demo_mode or not (cfg.base_url and cfg.api_key)
+    events, errors, day = [], [], first_day
+    while day <= last_day:
+        if demo:
+            day_events = demo_events(day)
+        else:
+            key = f"yesplan-agenda-{day.isoformat()}"
+            day_events = cache.get(key)
+            if day_events is None:
+                try:
+                    day_events = build_from_yesplan(cfg, day)
+                    cache.set(key, day_events, timeout=max(300, cfg.cache_minutes * 60))
+                except YesplanError as exc:
+                    errors.append(f"{day:%d-%m}: {exc}")
+                    day_events = []
+        for e in day_events:
+            events.append({**e, "day": day.isoformat()})
+        day += timedelta(days=1)
+    return events, errors
+
+
+def in_zalen(events, zalen):
+    """Alleen de voorstellingen in deze zalen. Geen zalen = alles."""
+    if not zalen:
+        return list(events)
+    ids = {z.yesplan_id for z in zalen}
+    names = {n.lower() for z in zalen for n in (z.display_name, z.code) if n}
+    return [
+        e
+        for e in events
+        if ids.intersection(e.get("location_ids") or [])
+        or any(part.strip().lower() in names for part in (e.get("location") or "").split(","))
+    ]
+
+
 def filter_for_screen(data, screen):
     """Alleen de voorstellingen in de zalen die aan dit scherm (of zijn groep) gekoppeld zijn."""
     zalen = screen.agenda_zalen() if screen else []
     if not zalen:
         return data
-    ids = {z.yesplan_id for z in zalen}
-    names = {n.lower() for z in zalen for n in (z.display_name, z.code) if n}
-    events = [
-        e
-        for e in data.get("events", [])
-        if ids.intersection(e.get("location_ids") or [])
-        or any(part.strip().lower() in names for part in (e.get("location") or "").split(","))
-    ]
-    return {**data, "events": events}
+    return {**data, "events": in_zalen(data.get("events", []), zalen)}
 
 
 def explore(day=None):

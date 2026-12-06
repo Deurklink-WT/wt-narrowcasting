@@ -1,0 +1,62 @@
+/* Agenda in het beheer, in de stijl van de Mac-agenda en wilminktheater.nl */
+#agenda-app { max-width: 1500px; }
+.agenda-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin: 0 0 8px; }
+.agenda-bar select { margin-left: 8px; min-width: 240px; padding: 6px 8px; border-radius: 6px; font-size: 15px; }
+.agenda-bar .chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.agenda-hint { color: #666; margin: 4px 0 14px; }
+.agenda-status { color: #666; }
+.agenda-status.error { color: #be1c15; font-weight: 600; }
+.dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; }
+.dot-yesplan { background: #691e7c; }
+.dot-inhoud { background: #e32219; }
+
+#agenda {
+  --fc-border-color: #e6e1ec;
+  --fc-today-bg-color: #f7f2ff;
+  --fc-now-indicator-color: #e32219;
+  --fc-button-bg-color: #ffffff;
+  --fc-button-border-color: #d7cde0;
+  --fc-button-text-color: #691e7c;
+  --fc-button-hover-bg-color: #f2f1ff;
+  --fc-button-hover-border-color: #b9a3c6;
+  --fc-button-active-bg-color: #691e7c;
+  --fc-button-active-border-color: #691e7c;
+  --fc-event-bg-color: #691e7c;
+  --fc-event-border-color: #691e7c;
+  --fc-small-font-size: 0.8em;
+  background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  font-size: 14px;
+}
+#agenda .fc-toolbar-title { font-size: 1.5rem; font-weight: 700; color: #000; text-transform: capitalize; }
+#agenda .fc-button { border-radius: 6px; font-weight: 600; box-shadow: none; text-transform: none; }
+#agenda .fc-button-active { color: #fff; }
+#agenda .fc-col-header-cell-cushion { color: #333; font-weight: 600; padding: 6px 2px; text-transform: capitalize; }
+#agenda .fc-day-today .fc-col-header-cell-cushion { color: #e32219; }
+#agenda a.fc-daygrid-day-number, #agenda .fc-timegrid-slot-label-cushion { color: #666; }
+#agenda .fc-timegrid-slot { height: 2.1em; }
+#agenda .fc-timegrid-event { border-radius: 6px; }
+
+/* Voorstellingen: zacht paars blok met donkere tekst, zoals de Mac-agenda */
+#agenda .ev-yesplan { background: #efe4f4; border: 0; border-left: 4px solid #691e7c; cursor: pointer; }
+#agenda .ev-yesplan .fc-event-main { color: #4e1460; }
+#agenda .ev-yesplan.fc-daygrid-dot-event .fc-daygrid-event-dot { border-color: #691e7c; }
+#agenda .ev-wrap { padding: 2px 4px; overflow: hidden; line-height: 1.25; }
+#agenda .ev-time { font-size: 11px; opacity: 0.8; }
+#agenda .ev-name { font-weight: 700; }
+#agenda .ev-zaal { font-size: 12px; }
+#agenda .ev-inhoud { opacity: 0.92; }
+#agenda .ev-inhoud .fc-event-main { color: #fff; }
+
+.agenda-pop {
+  position: absolute; z-index: 1000; width: 300px; background: #fff; border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18); padding: 16px 18px 18px; border-top: 5px solid #691e7c;
+}
+.agenda-pop .pop-close { position: absolute; right: 8px; top: 6px; border: 0; background: none; font-size: 22px; cursor: pointer; color: #888; }
+.agenda-pop .pop-zaal { text-transform: uppercase; letter-spacing: 0.5px; color: #691e7c; font-size: 12px; font-weight: 600; }
+.agenda-pop .pop-title { margin: 4px 0 4px; font-size: 18px; color: #000; padding: 0; background: none; }
+.agenda-pop .pop-extra { color: #666; margin-bottom: 8px; }
+.agenda-pop dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 8px 0 14px; }
+.agenda-pop dt { color: #666; font-weight: 400; }
+.agenda-pop dd { margin: 0; font-weight: 700; }
+.agenda-pop .pop-make { display: inline-block; }
+

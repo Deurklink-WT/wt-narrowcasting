@@ -187,3 +187,34 @@ class YesplanTijdTests(TestCase):
 
         iso = yesplan._iso("20:15", date(2026, 12, 6))
         self.assertTrue(iso.startswith("2026-12-06T20:15"))
+
+
+class AgendaTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_superuser("beheer", "b@example.org", "x")
+        self.client.force_login(self.user)
+        self.group = ScreenGroup.objects.create(name="Foyer")
+
+    def test_pagina_en_data(self):
+        item = ContentItem.objects.create(
+            title="Menukaart", kind="webpage", url="https://x.nl", weekdays="12345",
+            time_from=timezone.datetime(2026, 1, 1, 17, 0).time(), time_to=timezone.datetime(2026, 1, 1, 23, 0).time(),
+        )
+        item.groups.set([self.group])
+        self.assertEqual(self.client.get("/beheer/agenda/").status_code, 200)
+        # week van ma 7 t/m zo 13 december 2026
+        resp = self.client.get(
+            "/beheer/agenda/data/", {"start": "2026-12-07T00:00:00+01:00", "end": "2026-12-14T00:00:00+01:00",
+                                     "f": f"groep:{self.group.pk}"}
+        )
+        data = resp.json()
+        inhoud = [e for e in data["events"] if e["extendedProps"]["bron"] == "inhoud"]
+        yesplan_ = [e for e in data["events"] if e["extendedProps"]["bron"] == "yesplan"]
+        self.assertEqual(len(inhoud), 5)  # alleen ma t/m vr
+        self.assertTrue(inhoud[0]["start"].startswith("2026-12-07T17:00"))
+        self.assertEqual(len(yesplan_), 7 * 4)  # voorbeeldmodus: 4 voorstellingen per dag
+
+    def test_formulier_vooringevuld(self):
+        resp = self.client.get("/beheer/signage/contentitem/add/", {"start": "2026-12-07 18:00", "groups": self.group.pk})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'value="18:00:00"')

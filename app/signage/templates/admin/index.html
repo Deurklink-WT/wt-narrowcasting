@@ -1,0 +1,8 @@
+{% extends "admin/index.html" %}
+{% block content %}
+<a class="wt-agenda-tegel" href="{% url 'agenda' %}">
+  <span class="ico">📅</span>
+  <span><b>Agenda</b><span>Weekoverzicht met de voorstellingen uit Yesplan en wat er op de schermen gepland staat.</span></span>
+</a>
+{{ block.super }}
+{% endblock %}
