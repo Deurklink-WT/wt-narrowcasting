@@ -226,3 +226,9 @@ class MenuTests(TestCase):
         self.client.force_login(user)
         for url in ("/beheer/", "/beheer/agenda/", "/beheer/signage/screen/"):
             self.assertContains(self.client.get(url), "app-planning")
+
+    def test_afmelden_altijd_bereikbaar(self):
+        user = User.objects.create_superuser("menu2", "m2@example.org", "x")
+        self.client.force_login(user)
+        for url in ("/beheer/", "/beheer/agenda/", "/beheer/signage/screen/"):
+            self.assertContains(self.client.get(url), 'action="/beheer/logout/"')

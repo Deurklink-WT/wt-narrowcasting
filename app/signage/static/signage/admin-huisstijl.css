@@ -83,3 +83,14 @@ body.login { background: var(--wt-lavendel); }
 .wt-agenda-tegel b { font-size: 18px; display: block; }
 .wt-agenda-tegel span { opacity: 0.85; }
 .wt-agenda-tegel .ico { font-size: 34px; }
+
+/* Accountlinks in het menu links (in plaats van rechtsboven) */
+.wt-account { margin-top: 24px; }
+.wt-account th { font-weight: 400; }
+.wt-ingelogd { color: #666; }
+.wt-logout { margin: 0; }
+.wt-logout button {
+  background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
+  color: var(--link-fg); font: inherit; font-size: inherit;
+}
+.wt-logout button:hover { color: var(--link-hover-color); text-decoration: underline; }
