@@ -1,0 +1,18 @@
+# Aanvullingen op de Nederlandse vertaling van de Django-beheeromgeving.
+# Na wijzigen: .mo opnieuw maken met: python app/locale/maak_mo.py
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: nl\n"
+
+msgid "Choose all %s"
+msgstr "Alle %s kiezen"
+
+msgid "Remove all %s"
+msgstr "Alle %s verwijderen"
+
+msgid "Choose selected %s"
+msgstr "Geselecteerde %s kiezen"
+
+msgid "Remove selected %s"
+msgstr "Geselecteerde %s verwijderen"

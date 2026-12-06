@@ -40,10 +40,25 @@ class YesplanZaal(models.Model):
     class Meta:
         verbose_name = "Yesplan-zaal"
         verbose_name_plural = "Yesplan-zalen"
-        ordering = ["display_name", "code"]
+        ordering = ["code"]
 
     def __str__(self):
+        name = self.screen_name
+        return f"{self.gebouw} – {name}" if self.gebouw else name
+
+    @property
+    def screen_name(self):
         return self.display_name or self.description or self.code or self.yesplan_id
+
+    @property
+    def gebouw(self):
+        """Wilminktheater of Muziekcentrum, afgeleid uit de omschrijving of code in Yesplan."""
+        text = f"{self.description} {self.code}".lower()
+        if text.startswith("muziekcentrum") or self.code.upper().startswith("MC"):
+            return "Muziekcentrum"
+        if text.startswith("wilminktheater") or self.code.upper().startswith("WT"):
+            return "Wilminktheater"
+        return ""
 
     @staticmethod
     def default_display_name(code, description):
@@ -72,7 +87,7 @@ class ScreenGroup(models.Model):
     )
     zalen = models.ManyToManyField(
         YesplanZaal,
-        verbose_name="agenda: Yesplan-zalen",
+        verbose_name="zalen",
         blank=True,
         related_name="screen_groups",
         help_text="Het dagoverzicht op de schermen in deze groep toont alleen voorstellingen in deze zalen. Leeg = alle zalen.",
@@ -123,7 +138,7 @@ class Screen(models.Model):
     notes = models.TextField("notities", blank=True)
     is_active = models.BooleanField("actief", default=True)
     zalen = models.ManyToManyField(
-        YesplanZaal, verbose_name="agenda: Yesplan-zalen", blank=True, related_name="screens", help_text=ZAAL_HELP
+        YesplanZaal, verbose_name="zalen", blank=True, related_name="screens", help_text=ZAAL_HELP
     )
 
     # Wordt door de schermpagina bijgehouden

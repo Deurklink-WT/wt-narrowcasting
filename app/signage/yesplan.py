@@ -198,7 +198,7 @@ def build_from_yesplan(cfg, day):
             if loc.get("id") and str(loc["id"]) not in known:
                 _remember_zaal(loc["id"], loc.get("name") or "")
                 known.add(str(loc["id"]))
-    names = {z.yesplan_id: str(z) for z in YesplanZaal.objects.all()}
+    names = {z.yesplan_id: z.screen_name for z in YesplanZaal.objects.all()}
     result = []
     for ev in raw:
         if not _keep(cfg, ev):
