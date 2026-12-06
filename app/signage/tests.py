@@ -266,7 +266,7 @@ class MDCTests(TestCase):
         self.assertEqual([a["app_label"] for a in apps], ["signage", "yesplan", "auth"])
         self.assertEqual([m["object_name"] for m in apps[1]["models"]], ["YesplanSettings", "YesplanZaal"])
         narrowcasting = [m["object_name"] for m in apps[0]["models"]]
-        self.assertEqual(narrowcasting, ["Agenda", "ContentItem", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"])
+        self.assertEqual(narrowcasting, ["Agenda", "ContentItem", "Sjabloon", "MediaFile", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"])
 
 
 class AgendaVerplaatsTests(TestCase):
@@ -443,3 +443,91 @@ class ZoekenEnTestbeeldTests(TestCase):
         with mock.patch("signage.rss.requests.get", return_value=mock.Mock(status_code=200, content=b"geen xml")):
             r = self.client.post("/beheer/signage/rssfeed/add/", {"name": "Fout", "url": "https://kapot.example/rss"})
         self.assertContains(r, "Deze feed werkt niet")
+
+
+def _png(w=40, h=80):
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), (105, 30, 124)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+class MediaEnSjabloonTests(TestCase):
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        from django.test import override_settings
+
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        ov = override_settings(MEDIA_ROOT=self.tmp)
+        ov.enable()
+        self.addCleanup(ov.disable)
+        self.client.force_login(User.objects.create_superuser("media", "md@example.org", "x"))
+
+    def test_meerdere_uploaden(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from .models import MediaFile
+
+        files = [SimpleUploadedFile("staand_foto.png", _png(40, 80), "image/png"),
+                 SimpleUploadedFile("liggend.png", _png(80, 40), "image/png")]
+        r = self.client.post("/beheer/signage/mediafile/uploaden/", {"bestanden": files, "tags": "horeca"})
+        self.assertEqual(r.status_code, 302)
+        m = {x.title: x for x in MediaFile.objects.all()}
+        self.assertEqual((m["staand foto"].width, m["staand foto"].height, m["staand foto"].stand), (40, 80, "staand"))
+        self.assertEqual(m["liggend"].stand, "liggend")
+        self.assertContains(self.client.get("/beheer/signage/mediafile/"), "staand foto")
+        bad = SimpleUploadedFile("tekst.txt", b"hallo", "text/plain")
+        r = self.client.post("/beheer/signage/mediafile/uploaden/", {"bestanden": [bad]})
+        self.assertContains(r, "Deze bestanden kunnen niet")
+
+    def test_mp4_afmeting(self):
+        import io
+        import struct
+
+        from . import media
+
+        tkhd = b"tkhd" + bytes([0, 0, 0, 0]) + bytes(20) + bytes(8) + bytes(8) + bytes(36) + struct.pack(">II", 1080 << 16, 1920 << 16)
+        self.assertEqual(media.video_size(io.BytesIO(b"\0" * 100 + tkhd)), (1080, 1920))
+
+    def test_upload_bij_inhoud_komt_in_media(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        group = ScreenGroup.objects.create(name="Foyer")
+        r = self.client.post("/beheer/signage/contentitem/add/", {
+            "title": "Poster", "kind": "image", "is_active": "on", "duration": 10, "orientation": "all",
+            "rss_count": 5, "order": 100, "weekdays": list("1234567"), "groups": [group.pk],
+            "file": SimpleUploadedFile("poster.png", _png(), "image/png"),
+        })
+        self.assertEqual(r.status_code, 302, r.content[:3000])
+        item = ContentItem.objects.get(title="Poster")
+        self.assertTrue(item.media_id)
+        self.assertFalse(item.file)
+        screen = Screen.objects.create(name="F1", group=group)
+        data = self.client.get(f"/api/player/{screen.key}/").json()
+        self.assertIn(item.media.file.name, data["items"][0]["src"])
+
+    def test_sjabloon(self):
+        from .models import Sjabloon
+
+        self.assertTrue(Sjabloon.objects.filter(layout="uitgang").exists())  # startset uit de migratie
+        sj = Sjabloon.objects.create(name="Exit", layout="uitgang", color="rood", heading="Uitgang")
+        item = ContentItem.objects.create(title="Exit links", kind="template", sjabloon=sj, arrow="left")
+        group = ScreenGroup.objects.create(name="Foyer")
+        item.groups.set([group])
+        screen = Screen.objects.create(name="F1", group=group)
+        t = self.client.get(f"/api/player/{screen.key}/").json()["items"][0]["template"]
+        self.assertEqual((t["layout"], t["color"], t["arrow"], t["heading"]), ("uitgang", "rood", "left", "Uitgang"))
+        api = self.client.get(f"/api/sjabloon/{sj.pk}/").json()
+        self.assertEqual(api["items"][0]["template"]["layout"], "uitgang")
+        self.assertEqual(self.client.get(f"/voorbeeld/sjabloon/{sj.pk}/").status_code, 200)
+        self.assertContains(self.client.get("/beheer/signage/sjabloon/"), "Exit")
+        # menukaart-voorbeeld heeft voorbeeldregels
+        menu = Sjabloon.objects.create(name="Bar", layout="menukaart")
+        rows = self.client.get(f"/api/sjabloon/{menu.pk}/").json()["items"][0]["template"]["rows"]
+        self.assertEqual(rows[0]["label"], "Koffie of thee")

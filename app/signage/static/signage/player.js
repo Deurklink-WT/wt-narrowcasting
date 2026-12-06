@@ -182,27 +182,121 @@
     done(f);
   }
 
+  /* ---------- huisstijl-sjablonen ---------- */
+
+  var ARROW_DEG = { 'up': 0, 'right': 90, 'down': 180, 'left': 270, 'up-left': 315, 'up-right': 45 };
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function svgIcon(paths, cls) {
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('class', cls || 'tpl-icon');
+    paths.forEach(function (d) {
+      var p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    });
+    return svg;
+  }
+
+  function arrowIcon(dir, cls) {
+    var svg = svgIcon(['M50 90 V12', 'M20 40 L50 10 L80 40'], cls || 'tpl-icon');
+    svg.style.transform = 'rotate(' + (ARROW_DEG[dir] || 0) + 'deg)';
+    return svg;
+  }
+
+  // Pictogram bij een informatieregel, op basis van het label (zoals in de wayfinding-voorbeelden).
+  function rowIcon(label, arrow) {
+    var l = (label || '').toLowerCase();
+    if (/ingang|uitgang|route|richting/.test(l)) { return arrowIcon(arrow || 'up'); }
+    if (/rij/.test(l)) {
+      return svgIcon(['M8 62 V48 a8 8 0 0 1 16 0 V62 M24 62 V48 a8 8 0 0 1 16 0 V62 M40 62 V48 a8 8 0 0 1 16 0 V62',
+        'M4 58 H60 V72 H4 Z', 'M10 72 V80 M54 72 V80'], 'tpl-icon tpl-icon-wide');
+    }
+    if (/stoel|plaats/.test(l)) { return svgIcon(['M32 60 V30 a8 8 0 0 1 8 -8 H60 a8 8 0 0 1 8 8 V60', 'M24 52 H76 V72 H24 Z', 'M30 72 V82 M70 72 V82']); }
+    if (/zaal/.test(l)) { return svgIcon(['M15 85 V35 L50 15 L85 35 V85 Z', 'M40 85 V60 H60 V85']); }
+    if (/tijd|aanvang|open|pauze|einde/.test(l)) { return svgIcon(['M50 10 a40 40 0 1 0 0.1 0 Z', 'M50 28 V50 L66 60']); }
+    return null;
+  }
+
   function renderTemplate(item, done) {
     var t = item.template || {};
-    var root = el('div', 'wt');
-    var photo = el('div', 'tpl-photo');
-    if (item.src) { photo.style.backgroundImage = 'url("' + item.src.replace(/"/g, '%22') + '")'; }
-    var lg = el('div', 'tpl-logo'); lg.appendChild(logo()); photo.appendChild(lg);
-    var head = el('div', 'tpl-head');
-    if (t.kicker) { head.appendChild(el('div', 'tpl-kicker', t.kicker)); }
-    if (t.heading) { head.appendChild(el('div', 'tpl-heading', t.heading)); }
-    if (t.subheading) { head.appendChild(el('div', 'tpl-sub', t.subheading)); }
-    photo.appendChild(head);
-    root.appendChild(photo);
-    var rows = el('div', 'tpl-rows');
-    (t.rows || []).forEach(function (r) {
-      var row = el('div', 'tpl-row');
-      if (r.label) { row.appendChild(el('div', 'tpl-label', r.label)); }
-      row.appendChild(el('div', 'tpl-value', r.value));
-      rows.appendChild(row);
-    });
-    root.appendChild(rows);
-    root.appendChild(el('div', 'wt-bar'));
+    var layout = t.layout || 'wayfinding';
+    var root = el('div', 'wt tpl tpl-' + layout + ' kleur-' + (t.color || 'paars') + (t.bar === false ? ' zonder-balk' : ''));
+    var photo = null;
+
+    function head(cls) {
+      var h = el('div', cls || 'tpl-head');
+      if (t.kicker) { h.appendChild(el('div', 'tpl-kicker', t.kicker)); }
+      if (t.heading) { h.appendChild(el('div', 'tpl-heading', t.heading)); }
+      if (t.subheading) { h.appendChild(el('div', 'tpl-sub', t.subheading)); }
+      return h;
+    }
+    function rows(cls, withIcons) {
+      var box = el('div', cls || 'tpl-rows');
+      (t.rows || []).forEach(function (r) {
+        var row = el('div', 'tpl-row');
+        var icon = withIcons ? rowIcon(r.label, t.arrow) : null;
+        if (icon) { row.className += ' met-icoon'; row.appendChild(icon); }
+        var txt = el('div', 'tpl-row-txt');
+        if (r.label) { txt.appendChild(el('div', 'tpl-label', r.label)); }
+        txt.appendChild(el('div', 'tpl-value', r.value));
+        row.appendChild(txt);
+        box.appendChild(row);
+      });
+      return box;
+    }
+    function addLogo(parent) {
+      if (t.logo === false) { return; }
+      var lg = el('div', 'tpl-logo'); lg.appendChild(logo()); parent.appendChild(lg);
+    }
+    function addPhoto(parent, cls) {
+      photo = el('div', cls || 'tpl-photo');
+      if (item.src) { photo.style.backgroundImage = 'url("' + item.src.replace(/"/g, '%22') + '")'; }
+      parent.appendChild(photo);
+      return photo;
+    }
+
+    if (layout === 'promotie') {
+      addPhoto(root, 'tpl-photo tpl-photo-full');
+      addLogo(root);
+      root.appendChild(head('tpl-head tpl-head-promo'));
+    } else if (layout === 'mededeling') {
+      if (item.src) { addPhoto(root, 'tpl-photo tpl-photo-strook'); }
+      addLogo(root);
+      var mid = el('div', 'tpl-mid' + (item.src ? ' met-foto' : ''));
+      mid.appendChild(head('tpl-head-plain'));
+      if ((t.rows || []).length) { mid.appendChild(rows('tpl-rows-plain', true)); }
+      root.appendChild(mid);
+    } else if (layout === 'menukaart') {
+      var top = el('div', 'tpl-menu-top' + (item.src ? '' : ' zonder-foto'));
+      if (item.src) { addPhoto(top, 'tpl-photo tpl-photo-menu'); }
+      addLogo(top);
+      top.appendChild(head('tpl-head tpl-head-menu'));
+      root.appendChild(top);
+      var list = el('div', 'tpl-menu-list');
+      (t.rows || []).forEach(function (r) {
+        var row = el('div', 'tpl-menu-row');
+        row.appendChild(el('span', 'tpl-menu-naam', r.label || r.value));
+        row.appendChild(el('span', 'tpl-menu-dots'));
+        row.appendChild(el('span', 'tpl-menu-prijs', r.label ? r.value : ''));
+        list.appendChild(row);
+      });
+      root.appendChild(list);
+    } else if (layout === 'uitgang') {
+      addLogo(root);
+      var ex = el('div', 'tpl-exit');
+      ex.appendChild(arrowIcon(t.arrow || 'up', 'tpl-exit-pijl'));
+      ex.appendChild(head('tpl-head-plain'));
+      if ((t.rows || []).length) { ex.appendChild(rows('tpl-rows-plain', true)); }
+      root.appendChild(ex);
+    } else {
+      addPhoto(root);
+      addLogo(photo);
+      photo.appendChild(head());
+      root.appendChild(rows('tpl-rows', true));
+    }
+    if (t.bar !== false) { root.appendChild(el('div', 'wt-bar')); }
     if (item.src) {
       var pre = new Image();
       pre.onload = pre.onerror = function () { done(root); };

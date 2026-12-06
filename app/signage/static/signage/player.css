@@ -186,3 +186,81 @@ html, body {
 #stage.landscape #identify .id-name { font-size: 100px; margin: 10px 0 30px; }
 #stage.landscape #identify table { font-size: 34px; }
 #stage.landscape #identify .id-left { margin-top: 24px; }
+
+/* ---------- Sjablonen: gedeeld ---------- */
+.tpl.zonder-balk .tpl-rows { bottom: 0; }
+.tpl-row.met-icoon { display: flex; align-items: center; gap: 50px; }
+.tpl-row-txt { flex: 1; min-width: 0; }
+.tpl-icon { width: 110px; height: 110px; flex: none; fill: none; stroke: var(--paars); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.tpl-icon-wide { width: 130px; }
+/* Kleuren */
+.tpl.kleur-paars    { --tpl-bg: linear-gradient(160deg, var(--paars-donker), var(--paars-licht)); --tpl-fg: #fff; --tpl-accent: #fff; }
+.tpl.kleur-rood     { --tpl-bg: linear-gradient(160deg, #b5170f, var(--rood)); --tpl-fg: #fff; --tpl-accent: #fff; }
+.tpl.kleur-donker   { --tpl-bg: linear-gradient(160deg, #150a1f, #2d1340); --tpl-fg: #fff; --tpl-accent: #e0c6ec; }
+.tpl.kleur-lavendel { --tpl-bg: var(--lavendel); --tpl-fg: var(--tekst-paars); --tpl-accent: var(--rood); }
+.tpl.kleur-wit      { --tpl-bg: #fff; --tpl-fg: var(--tekst-paars); --tpl-accent: var(--rood); }
+.tpl.kleur-lavendel .tpl-mid .wt-logo, .tpl.kleur-wit .tpl-mid .wt-logo,
+.tpl-mededeling.kleur-lavendel > .tpl-logo .wt-logo, .tpl-mededeling.kleur-wit > .tpl-logo .wt-logo,
+.tpl-uitgang.kleur-lavendel > .tpl-logo .wt-logo, .tpl-uitgang.kleur-wit > .tpl-logo .wt-logo {
+  filter: brightness(0) saturate(100%) invert(16%) sepia(52%) saturate(3600%) hue-rotate(276deg) brightness(88%);
+}
+
+/* ---------- Promotie ---------- */
+.tpl-promotie { background: #000; }
+.tpl-photo-full { width: 100% !important; height: 100% !important; }
+.tpl-promotie > .tpl-logo { position: absolute; left: 50px; top: 50px; }
+.tpl-head-promo { bottom: 130px !important; padding-bottom: 60px !important; }
+.tpl-promotie.zonder-balk .tpl-head-promo { bottom: 0 !important; }
+.tpl-promotie .tpl-heading { font-size: 110px; }
+
+/* ---------- Mededeling ---------- */
+.tpl-mededeling, .tpl-uitgang { background: var(--tpl-bg); color: var(--tpl-fg); }
+.tpl-mededeling > .tpl-logo, .tpl-uitgang > .tpl-logo { position: absolute; left: 50px; top: 50px; z-index: 2; }
+.tpl-photo-strook { height: 760px !important; }
+.tpl-mid { position: absolute; left: 70px; right: 70px; top: 0; bottom: 130px; display: flex; flex-direction: column; justify-content: center; }
+.tpl-mid.met-foto { top: 760px; }
+.zonder-balk .tpl-mid, .zonder-balk .tpl-exit { bottom: 0; }
+.tpl-head-plain .tpl-kicker { font-size: 40px; text-transform: uppercase; letter-spacing: 2px; color: var(--tpl-accent); }
+.tpl-head-plain .tpl-kicker:after { content: ""; display: block; width: 180px; border-top: 4px dotted currentColor; margin: 18px 0 10px; }
+.tpl-head-plain .tpl-heading { font-size: 120px; font-weight: 800; line-height: 1.02; margin: 16px 0 24px; }
+.tpl-head-plain .tpl-sub { font-size: 48px; line-height: 1.3; }
+.tpl-rows-plain { margin-top: 60px; }
+.tpl-rows-plain .tpl-row { padding: 22px 0; }
+.tpl-rows-plain .tpl-row + .tpl-row { border-top: 3px dotted currentColor; }
+.tpl-rows-plain .tpl-label { font-size: 34px; color: inherit; opacity: .85; }
+.tpl-rows-plain .tpl-value { font-size: 64px; }
+.tpl-rows-plain .tpl-icon { stroke: currentColor; }
+.tpl-mid.met-foto .tpl-heading { font-size: 96px; }
+
+/* ---------- Menukaart ---------- */
+.tpl-menukaart { background: var(--tpl-bg); color: var(--tpl-fg); }
+.tpl-menu-top { position: absolute; left: 0; right: 0; top: 0; height: 640px; background: linear-gradient(90deg, var(--paars-donker), var(--paars-licht)); color: #fff; }
+.tpl-menu-top .tpl-logo { position: absolute; left: 50px; top: 50px; z-index: 2; }
+.tpl-photo-menu { width: 100% !important; height: 100% !important; }
+.tpl-head-menu { z-index: 1; }
+.tpl-menukaart .tpl-heading { font-size: 100px; }
+.tpl-menu-list { position: absolute; left: 70px; right: 70px; top: 700px; bottom: 170px; display: flex; flex-direction: column; justify-content: flex-start; gap: 10px; }
+.zonder-balk .tpl-menu-list { bottom: 40px; }
+.tpl-menu-row { display: flex; align-items: baseline; font-size: 54px; padding: 18px 0; }
+.tpl-menu-naam { font-weight: 600; }
+.tpl-menu-dots { flex: 1; border-bottom: 4px dotted currentColor; opacity: .45; margin: 0 20px; transform: translateY(-12px); }
+.tpl-menu-prijs { font-weight: 800; color: var(--tpl-accent); white-space: nowrap; }
+.tpl-menukaart.kleur-paars .tpl-menu-top, .tpl-menukaart.kleur-donker .tpl-menu-top { background: rgba(0, 0, 0, .25); }
+
+/* ---------- Uitgang ---------- */
+.tpl-exit { position: absolute; left: 70px; right: 70px; top: 200px; bottom: 130px; display: flex; flex-direction: column; justify-content: center; }
+.tpl-exit-pijl { width: 520px; height: 520px; margin: 0 0 40px -40px; fill: none; stroke: var(--tpl-accent); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.tpl-uitgang .tpl-heading { font-size: 150px; }
+
+/* Liggend */
+#stage.landscape .tpl-photo-strook { width: 860px !important; height: 100% !important; }
+#stage.landscape .tpl-mid.met-foto { top: 0; left: 940px; }
+#stage.landscape .tpl-mid { left: 120px; right: 120px; }
+#stage.landscape .tpl-head-plain .tpl-heading { font-size: 100px; }
+#stage.landscape .tpl-menu-top { width: 760px; height: auto; bottom: 0; }
+#stage.landscape .tpl-menu-list { left: 840px; top: 80px; bottom: 170px; }
+#stage.landscape .tpl-menu-row { font-size: 46px; padding: 12px 0; }
+#stage.landscape .tpl-exit { top: 0; flex-direction: row; align-items: center; gap: 80px; left: 120px; }
+#stage.landscape .tpl-exit-pijl { width: 420px; height: 420px; margin: 0; flex: none; }
+#stage.landscape .tpl-uitgang .tpl-heading { font-size: 120px; }
+#stage.landscape .tpl-promotie .tpl-heading { font-size: 96px; }

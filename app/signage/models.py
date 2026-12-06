@@ -1,4 +1,5 @@
 import secrets
+from pathlib import Path
 from datetime import timedelta
 
 from django.contrib.auth.models import Group
@@ -128,7 +129,8 @@ class Screen(models.Model):
         default=0,
         help_text="Alleen nodig als het scherm zelf het beeld niet kan draaien (staand ophangen met URL Launcher).",
     )
-    location = models.CharField("locatie", max_length=150, blank=True)
+    location = models.CharField("locatie", max_length=150, blank=True,
+                                help_text="Waar hangt het scherm? Bijv. 'Artiesteningang, begane grond' of 'Foyer bar boven'.")
     model = models.CharField("type scherm", max_length=60, blank=True, help_text="Bijv. Samsung QB43C")
     ip_address = models.GenericIPAddressField(
         "vast IP-adres",
@@ -205,6 +207,125 @@ class Screen(models.Model):
         self.save(update_fields=["reload_token"])
 
 
+class MediaFile(models.Model):
+    KIND_CHOICES = [("image", "Afbeelding"), ("video", "Video")]
+
+    title = models.CharField("naam", max_length=150)
+    file = models.FileField("bestand", upload_to="media/%Y/%m/")
+    kind = models.CharField("soort", max_length=10, choices=KIND_CHOICES, editable=False, default="image")
+    width = models.PositiveIntegerField("breedte", null=True, blank=True, editable=False)
+    height = models.PositiveIntegerField("hoogte", null=True, blank=True, editable=False)
+    size = models.PositiveBigIntegerField("grootte", default=0, editable=False)
+    tags = models.CharField("labels", max_length=200, blank=True, help_text="Om op te zoeken, bijv. 'horeca, kerst'.")
+    uploaded_by = models.ForeignKey(
+        "auth.User", verbose_name="geüpload door", null=True, blank=True, on_delete=models.SET_NULL, editable=False
+    )
+    created = models.DateTimeField("geüpload", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "mediabestand"
+        verbose_name_plural = "media"
+        ordering = ["-created"]
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def stand(self):
+        if not (self.width and self.height):
+            return ""
+        if abs(self.width - self.height) < min(self.width, self.height) * 0.05:
+            return "vierkant"
+        return "staand" if self.height > self.width else "liggend"
+
+    def detect(self):
+        from . import media
+
+        self.kind = media.kind_for(self.file.name) or self.kind
+        try:
+            self.size = self.file.size
+        except (OSError, ValueError):
+            pass
+        read = media.image_size if self.kind == "image" else media.video_size
+        if not getattr(self.file, "_committed", True):
+            # Nog niet opgeslagen upload: lezen zonder het bestand te sluiten.
+            dims = read(self.file.file)
+        else:
+            try:
+                f = self.file.open("rb")
+            except (OSError, ValueError):
+                return
+            try:
+                dims = read(f)
+            finally:
+                f.close()
+        if dims:
+            self.width, self.height = dims
+
+    def save(self, *args, **kwargs):
+        if self.file and (not self.size or not self.width):
+            self.detect()
+        if not self.title and self.file:
+            self.title = Path(self.file.name).stem.replace("_", " ").replace("-", " ")[:150]
+        super().save(*args, **kwargs)
+
+
+ARROW_CHOICES = [
+    ("", "geen pijl"),
+    ("up", "↑ rechtdoor / omhoog"),
+    ("left", "← links"),
+    ("right", "→ rechts"),
+    ("down", "↓ omlaag"),
+    ("up-left", "↖ links voor"),
+    ("up-right", "↗ rechts voor"),
+]
+
+
+class Sjabloon(models.Model):
+    LAYOUT_CHOICES = [
+        ("wayfinding", "Wayfinding / welkom: foto, kop en informatieregels"),
+        ("promotie", "Promotie: grote foto met titel"),
+        ("mededeling", "Mededeling: grote tekst op een kleurvlak"),
+        ("menukaart", "Menukaart / aanbieding: kop en prijslijst"),
+        ("uitgang", "Uitgang: grote pijl met tekst"),
+    ]
+    COLOR_CHOICES = [
+        ("paars", "Paars (huisstijl)"),
+        ("lavendel", "Lavendel (licht)"),
+        ("rood", "Rood"),
+        ("donker", "Donker"),
+        ("wit", "Wit"),
+    ]
+
+    name = models.CharField("naam", max_length=100)
+    layout = models.CharField("opmaak", max_length=20, choices=LAYOUT_CHOICES, default="wayfinding")
+    color = models.CharField("kleur", max_length=20, choices=COLOR_CHOICES, default="paars")
+    show_logo = models.BooleanField("logo tonen", default=True)
+    show_bar = models.BooleanField("paarse balk onderaan", default=True)
+    media = models.ForeignKey(
+        MediaFile, verbose_name="standaardfoto", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="sjablonen", limit_choices_to={"kind": "image"},
+        help_text="Wordt gebruikt als de inhoud zelf geen foto heeft.",
+    )
+    kicker = models.CharField("standaard bovenregel", max_length=100, blank=True)
+    heading = models.CharField("standaard kop", max_length=100, blank=True)
+    subheading = models.CharField("standaard onderregel", max_length=200, blank=True)
+    info_rows = models.TextField(
+        "standaard informatieregels", blank=True,
+        help_text="Eén regel per blok, label en waarde gescheiden door een dubbele punt. Bijv. Ingang: F",
+    )
+    notes = models.TextField("uitleg voor collega's", blank=True, help_text="Waarvoor is dit sjabloon bedoeld?")
+    is_active = models.BooleanField("actief", default=True)
+
+    class Meta:
+        verbose_name = "sjabloon"
+        verbose_name_plural = "sjablonen"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class RSSFeed(models.Model):
     name = models.CharField("naam", max_length=100, help_text="Bijv. 'NOS Algemeen' of 'Tubantia Enschede'.")
     url = models.URLField("adres van de feed", max_length=500, unique=True,
@@ -233,7 +354,7 @@ class ContentItem(models.Model):
         (KIND_IMAGE, "Afbeelding (JPG/PNG)"),
         (KIND_VIDEO, "Video (MP4)"),
         (KIND_WEBPAGE, "Webpagina"),
-        (KIND_TEMPLATE, "Huisstijl-sjabloon: wayfinding/mededeling"),
+        (KIND_TEMPLATE, "Huisstijl-sjabloon (wayfinding, promotie, mededeling, menukaart, uitgang)"),
         (KIND_DAYOVERVIEW, "Dagoverzicht uit Yesplan (automatisch)"),
         (KIND_RSS, "Nieuws uit een RSS-feed (automatisch)"),
         (KIND_OV, "OV-info: vertrektijden treinen (automatisch)"),
@@ -244,11 +365,22 @@ class ContentItem(models.Model):
     is_active = models.BooleanField("actief", default=True)
 
     file = models.FileField(
-        "bestand",
-        upload_to="content/%Y/%m/",
+        "of nieuw bestand uploaden",
+        upload_to="media/%Y/%m/",
         blank=True,
-        help_text="Afbeelding of video. Bij het sjabloon: de foto bovenaan.",
+        help_text="Komt na opslaan vanzelf ook in Media te staan.",
     )
+    sjabloon = models.ForeignKey(
+        Sjabloon, verbose_name="sjabloon", null=True, blank=True, on_delete=models.PROTECT, related_name="items",
+        limit_choices_to={"is_active": True},
+        help_text="Bij huisstijl-sjabloon: kies de opmaak. Lege tekstvelden nemen de standaardtekst van het sjabloon over.",
+    )
+    media = models.ForeignKey(
+        MediaFile, verbose_name="uit de mediabibliotheek", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="items", help_text="Kies een afbeelding of video uit Media, of upload hieronder een nieuw bestand.",
+    )
+    arrow = models.CharField("pijl", max_length=10, choices=ARROW_CHOICES, blank=True,
+                             help_text="Bij wayfinding en uitgang: welke kant op?")
     url = models.URLField(
         "webadres", blank=True, max_length=500,
         help_text="Het adres van de webpagina, bijv. https://www.wilminktheater.nl",
@@ -316,9 +448,25 @@ class ContentItem(models.Model):
     def __str__(self):
         return self.title
 
+    def source_file(self):
+        """Het bestand dat het scherm toont: uit Media, los geüpload, of de standaardfoto van het sjabloon."""
+        if self.media_id:
+            return self.media.file
+        if self.file:
+            return self.file
+        if self.kind == self.KIND_TEMPLATE and self.sjabloon_id and self.sjabloon.media_id:
+            return self.sjabloon.media.file
+        return None
+
+    def text(self, field):
+        value = getattr(self, field)
+        if not value and self.sjabloon_id:
+            value = getattr(self.sjabloon, field)
+        return value
+
     def info_rows_list(self):
         rows = []
-        for line in self.info_rows.splitlines():
+        for line in self.text("info_rows").splitlines():
             if not line.strip():
                 continue
             label, sep, value = line.partition(":")

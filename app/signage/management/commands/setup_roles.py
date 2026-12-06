@@ -4,17 +4,21 @@ from django.core.management.base import BaseCommand
 
 ROLES = {
     "Techniek": {
-        "signage": ["screen", "screengroup", "contentitem", "yesplansettings"],
+        "signage": ["screen", "screengroup", "contentitem", "yesplansettings", "yesplanzaal", "mediafile", "sjabloon",
+                    "rssfeed", "ovsettings"],
         "auth": ["user", "group"],
         "extra": ["manage_all_content"],
     },
     "Marketing": {
-        "signage": ["contentitem"],
-        "view": ["screen", "screengroup", "yesplansettings"],
+        "signage": ["contentitem", "mediafile", "sjabloon", "rssfeed"],
+        "view": ["screen", "screengroup", "yesplansettings", "yesplanzaal", "ovsettings"],
         "extra": ["manage_all_content"],
     },
-    "Horeca": {"signage": ["contentitem"], "view": ["screen", "screengroup"]},
-    "Publieksservice": {"signage": ["contentitem"], "view": ["screen", "screengroup"]},
+    # Horeca en publieksservice vullen hun eigen schermen binnen de sjablonen van marketing.
+    "Horeca": {"signage": ["contentitem"], "view": ["screen", "screengroup", "sjabloon", "rssfeed"],
+               "extra_codes": ["add_mediafile", "view_mediafile"]},
+    "Publieksservice": {"signage": ["contentitem"], "view": ["screen", "screengroup", "sjabloon", "rssfeed"],
+                        "extra_codes": ["add_mediafile", "view_mediafile"]},
 }
 
 
@@ -33,5 +37,6 @@ class Command(BaseCommand):
             for model in spec.get("view", []):
                 perms += Permission.objects.filter(content_type__app_label="signage", codename=f"view_{model}")
             perms += Permission.objects.filter(content_type__app_label="signage", codename__in=spec.get("extra", []))
+            perms += Permission.objects.filter(content_type__app_label="signage", codename__in=spec.get("extra_codes", []))
             group.permissions.set(perms)
         self.stdout.write("Rollen bijgewerkt.")

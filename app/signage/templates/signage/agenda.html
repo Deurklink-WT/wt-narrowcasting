@@ -112,8 +112,11 @@
     var ids = gekozen();
     var isZaal = filterSel.value.indexOf('zaal:') === 0;
     zalenBox.hidden = isZaal;
+    var namen = zaalChecks.filter(function (c) { return c.checked; })
+      .map(function (c) { return c.parentNode.textContent.trim(); });
     samenvatting.textContent = ids.length === zaalChecks.length ? 'alle zalen'
-      : ids.length === 0 ? 'geen zalen' : ids.length + ' van ' + zaalChecks.length + ' zalen';
+      : ids.length === 0 ? 'geen zalen'
+      : ids.length <= 5 ? namen.join(', ') : namen.slice(0, 4).join(', ') + ' en nog ' + (ids.length - 4);
     zaalChecks.forEach(function (c) { c.parentNode.classList.toggle('aan', c.checked); });
     var naam = filterSel.options[filterSel.selectedIndex].text;
     var keuze = ids.length === zaalChecks.length ? [] : ids;
@@ -124,6 +127,10 @@
   function laadZalenVoorFilter() {
     opgeslagen = (ZD.zalen[filterSel.value] || []).slice();
     zaalChecks.forEach(function (c) { c.checked = !opgeslagen.length || opgeslagen.indexOf(+c.value) !== -1; });
+    // Gekozen zalen van de groep/het scherm vooraan zetten, zodat je ze meteen ziet.
+    var box = zalenBox.querySelector('.zalen-chips');
+    zaalChecks.slice().sort(function (a, b) { return (b.checked ? 1 : 0) - (a.checked ? 1 : 0); })
+      .forEach(function (c) { box.appendChild(c.parentNode); });
     toonZalenStatus();
   }
   zaalChecks.forEach(function (c) { c.addEventListener('change', function () { toonZalenStatus(); cal.refetchEvents(); }); });

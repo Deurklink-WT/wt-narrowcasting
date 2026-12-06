@@ -1,0 +1,36 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Start</a> › <a href="{% url 'admin:signage_mediafile_changelist' %}">Media</a> › Uploaden</div>
+{% endblock %}
+{% block content %}
+<div id="content-main" class="wt-zoeken">
+  <p class="wt-uitleg">Kies of sleep meerdere afbeeldingen (JPG, PNG) en video's (MP4) tegelijk. Ze komen in Media te staan,
+  en daarna kies je ze bij Inhoud of bij een sjabloon. Tip: maak staande beelden 1080 × 1920 en liggende 1920 × 1080 pixels.</p>
+  <form method="post" enctype="multipart/form-data" class="wt-upload">{% csrf_token %}
+    {{ form.non_field_errors }}
+    <label class="wt-dropzone" id="wt-drop">
+      <span class="wt-drop-tekst"><b>Klik hier</b> of sleep bestanden hierheen</span>
+      {{ form.bestanden }}
+      <span class="wt-drop-lijst" id="wt-drop-lijst"></span>
+    </label>
+    {{ form.bestanden.errors }}
+    <p><label>{{ form.tags.label }} {{ form.tags }}</label> <span class="wt-hint">{{ form.tags.help_text }}</span></p>
+    <button type="submit" class="button default" onclick="this.textContent='Bezig met uploaden…';">Uploaden</button>
+  </form>
+</div>
+<script>
+(function () {
+  var input = document.querySelector('#wt-drop input[type=file]');
+  var lijst = document.getElementById('wt-drop-lijst');
+  var drop = document.getElementById('wt-drop');
+  function toon() {
+    var n = input.files.length;
+    lijst.textContent = n ? n + ' bestand(en): ' + Array.prototype.map.call(input.files, function (f) { return f.name; }).join(', ') : '';
+  }
+  input.addEventListener('change', toon);
+  ['dragenter', 'dragover'].forEach(function (e) { drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (e) { drop.addEventListener(e, function () { drop.classList.remove('over'); }); });
+  drop.addEventListener('drop', function (ev) { ev.preventDefault(); input.files = ev.dataTransfer.files; toon(); });
+})();
+</script>
+{% endblock %}

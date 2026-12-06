@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.utils.html import escape, escapejs, format_html
 from django.utils.safestring import mark_safe
 
-from .models import WEEKDAY_CHOICES, ContentItem, OVSettings, RSSFeed, Screen, ScreenGroup, YesplanSettings, YesplanZaal
+from .models import WEEKDAY_CHOICES, ContentItem, MediaFile, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 VIDEO_EXT = {".mp4", ".m4v", ".webm"}
@@ -92,14 +92,14 @@ class ScreenGroupAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
 
 @admin.register(Screen)
 class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
-    list_display = ["name", "group", "stand", "agenda", "status", "last_seen", "last_ip", "player_link", "bediening"]
+    list_display = ["name", "locatie", "group", "stand", "agenda", "status", "last_seen", "last_ip", "player_link", "bediening"]
     filter_horizontal = ["zalen"]
-    list_filter = ["group", "orientation", "is_active"]
+    list_filter = ["group", "location", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
     readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent"]
     actions = ["reload_players", "testbeeld", "testbeeld_uit", "zet_aan", "zet_uit", "herstart"]
     fieldsets = [
-        (None, {"fields": ["name", "group", "orientation", "rotation", "is_active"]}),
+        (None, {"fields": ["name", "location", "group", "orientation", "rotation", "is_active"]}),
         (
             "Agenda (dagoverzicht uit Yesplan)",
             {
@@ -109,8 +109,12 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
             },
         ),
         ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
-        ("Apparaat", {"fields": ["location", "model", "ip_address", "mdc_pin", "mdc_id", "notes"]}),
+        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "notes"]}),
     ]
+
+    @admin.display(description="locatie", ordering="location")
+    def locatie(self, obj):
+        return obj.location or "–"
 
     @admin.display(description="oriëntatie", ordering="orientation")
     def stand(self, obj):
@@ -349,22 +353,26 @@ class ContentItemForm(forms.ModelForm):
         data = super().clean()
         kind = data.get("kind")
         upload = data.get("file")
+        chosen = data.get("media")
         ext = Path(upload.name).suffix.lower() if upload else ""
-        if kind == ContentItem.KIND_IMAGE:
-            if not upload:
-                self.add_error("file", "Kies een afbeelding.")
-            elif ext not in IMAGE_EXT:
+        if kind in (ContentItem.KIND_IMAGE, ContentItem.KIND_VIDEO, ContentItem.KIND_TEMPLATE):
+            want = "video" if kind == ContentItem.KIND_VIDEO else "image"
+            if upload and chosen:
+                self.add_error("file", "Kies óf een bestand uit Media, óf upload een nieuw bestand, niet allebei.")
+            elif chosen and chosen.kind != want:
+                self.add_error("media", "Kies een video." if want == "video" else "Kies een afbeelding.")
+            elif upload and want == "image" and ext not in IMAGE_EXT:
                 self.add_error("file", "Gebruik JPG of PNG.")
-        if kind == ContentItem.KIND_VIDEO:
-            if not upload:
-                self.add_error("file", "Kies een video.")
-            elif ext not in VIDEO_EXT:
+            elif upload and want == "video" and ext not in VIDEO_EXT:
                 self.add_error("file", "Gebruik MP4 (H.264).")
+            elif kind != ContentItem.KIND_TEMPLATE and not (upload or chosen):
+                self.add_error("media", "Kies een bestand uit Media of upload een nieuw bestand.")
         if kind == ContentItem.KIND_TEMPLATE:
-            if upload and ext not in IMAGE_EXT:
-                self.add_error("file", "De foto bij een sjabloon moet een JPG of PNG zijn.")
-            if not data.get("heading"):
-                self.add_error("heading", "Een sjabloon heeft minimaal een kop nodig.")
+            sj = data.get("sjabloon")
+            if not sj:
+                self.add_error("sjabloon", "Kies een sjabloon. Nieuwe sjablonen maak je bij Narrowcasting › Sjablonen.")
+            elif not (data.get("heading") or sj.heading):
+                self.add_error("heading", "Vul een kop in (dit sjabloon heeft geen standaardkop).")
         if kind == ContentItem.KIND_WEBPAGE and not data.get("url"):
             self.add_error("url", "Vul het webadres in.")
         if kind == ContentItem.KIND_RSS:
@@ -384,6 +392,7 @@ class ContentItemForm(forms.ModelForm):
 @admin.register(ContentItem)
 class ContentItemAdmin(admin.ModelAdmin):
     form = ContentItemForm
+    autocomplete_fields = ["media"]
     list_display = ["thumb", "title", "kind", "status_badge", "planning", "target", "order", "is_active"]
     list_display_links = ["thumb", "title"]
     list_editable = ["order", "is_active"]
@@ -394,10 +403,10 @@ class ContentItemAdmin(admin.ModelAdmin):
     actions = ["duplicate"]
     fieldsets = [
         (None, {"fields": ["title", "kind", "is_active", "preview_links"]}),
-        ("Inhoud", {"fields": ["file", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
+        ("Inhoud", {"fields": ["sjabloon", "media", "file", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
         (
-            "Sjabloon en kop (bij huisstijl-sjabloon; bij RSS alleen de kop)",
-            {"fields": ["kicker", "heading", "subheading", "info_rows"], "classes": ["collapse"]},
+            "Teksten (bij huisstijl-sjabloon; bij RSS en OV alleen de kop)",
+            {"fields": ["kicker", "heading", "subheading", "info_rows", "arrow"], "classes": ["collapse"]},
         ),
         ("Waar", {"fields": ["groups", "screens"]}),
         ("Wanneer", {"fields": ["start", "end", "weekdays", "time_from", "time_to", "order"]}),
@@ -410,8 +419,9 @@ class ContentItemAdmin(admin.ModelAdmin):
     # ---- kolommen ----
     @admin.display(description="")
     def thumb(self, obj):
-        if obj.file and obj.kind in (ContentItem.KIND_IMAGE, ContentItem.KIND_TEMPLATE):
-            return format_html('<img src="{}" style="height:48px;max-width:80px;object-fit:cover">', obj.file.url)
+        src = obj.source_file()
+        if src and obj.kind in (ContentItem.KIND_IMAGE, ContentItem.KIND_TEMPLATE):
+            return format_html('<img src="{}" style="height:48px;max-width:80px;object-fit:cover">', src.url)
         icons = {"video": "🎬", "webpage": "🌐", "dayoverview": "📅", "template": "🟪", "rss": "📰", "ov": "🚆"}
         return icons.get(obj.kind, "")
 
@@ -500,6 +510,13 @@ class ContentItemAdmin(admin.ModelAdmin):
         if not obj.created_by_id:
             obj.created_by = request.user
         super().save_model(request, obj, form, change)
+        # Een los geüpload bestand komt ook in de mediabibliotheek, zodat je het later opnieuw kunt kiezen.
+        if obj.file and not obj.media_id and "file" in form.changed_data:
+            mf = MediaFile(title=obj.title[:150], uploaded_by=request.user)
+            mf.file.name = obj.file.name
+            mf.save()
+            obj.media, obj.file = mf, ""
+            obj.save(update_fields=["media", "file"])
 
     @admin.action(description="Kopie maken")
     def duplicate(self, request, queryset):
@@ -601,6 +618,205 @@ class OVSettingsAdmin(admin.ModelAdmin):
         cache.delete(f"ov-{obj.station_code}")
 
 
+class MediaFileForm(forms.ModelForm):
+    class Meta:
+        model = MediaFile
+        fields = ["title", "file", "tags"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["title"].required = False
+        self.fields["title"].help_text = "Leeg = naam van het bestand."
+
+    def clean_file(self):
+        from . import media
+
+        f = self.cleaned_data["file"]
+        if f and not media.kind_for(f.name):
+            raise forms.ValidationError("Alleen afbeeldingen (JPG, PNG) en video's (MP4).")
+        return f
+
+
+class MeerdereBestanden(forms.ClearableFileInput):
+    allow_multiple_selected = True
+
+
+class MeerdereBestandenField(forms.FileField):
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("widget", MeerdereBestanden(attrs={"accept": "image/jpeg,image/png,image/webp,video/mp4"}))
+        super().__init__(*args, **kwargs)
+
+    def clean(self, data, initial=None):
+        single = super().clean
+        if isinstance(data, (list, tuple)):
+            return [single(d, initial) for d in data]
+        return [single(data, initial)]
+
+
+class UploadForm(forms.Form):
+    bestanden = MeerdereBestandenField(label="Bestanden")
+    tags = forms.CharField(label="Labels", required=False, help_text="Optioneel, voor alle bestanden, bijv. 'horeca'.")
+
+    def clean_bestanden(self):
+        from . import media
+
+        files = self.cleaned_data["bestanden"]
+        fout = [f.name for f in files if not media.kind_for(f.name)]
+        if fout:
+            raise forms.ValidationError("Deze bestanden kunnen niet: " + ", ".join(fout) + ". Alleen JPG, PNG en MP4.")
+        return files
+
+
+@admin.register(MediaFile)
+class MediaFileAdmin(admin.ModelAdmin):
+    form = MediaFileForm
+    list_display = ["thumb", "title", "kind", "afmeting", "stand_col", "grootte", "gebruikt", "created"]
+    list_display_links = ["thumb", "title"]
+    list_filter = ["kind", "created"]
+    search_fields = ["title", "tags"]
+    readonly_fields = ["preview", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
+    list_per_page = 50
+
+    def get_fields(self, request, obj=None):
+        if obj is None:
+            return ["file", "title", "tags"]
+        return ["preview", "title", "file", "tags", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
+
+    @admin.display(description="")
+    def thumb(self, obj):
+        if obj.kind == "image":
+            return format_html('<img src="{}" class="wt-media-thumb" loading="lazy">', obj.file.url)
+        return format_html('<video src="{}#t=1" class="wt-media-thumb" muted preload="metadata"></video>', obj.file.url)
+
+    @admin.display(description="voorbeeld")
+    def preview(self, obj):
+        if obj.kind == "image":
+            return format_html('<img src="{}" style="max-width:520px;max-height:520px;border-radius:6px">', obj.file.url)
+        return format_html('<video src="{}" controls muted style="max-width:520px;max-height:520px"></video>', obj.file.url)
+
+    @admin.display(description="afmeting")
+    def afmeting(self, obj):
+        return f"{obj.width} × {obj.height}" if obj.width else "–"
+
+    @admin.display(description="stand")
+    def stand_col(self, obj):
+        return obj.stand or "–"
+
+    @admin.display(description="grootte", ordering="size")
+    def grootte(self, obj):
+        from . import media
+
+        return media.human_size(obj.size) if obj.size else "–"
+
+    @admin.display(description="gebruikt in")
+    def gebruikt(self, obj):
+        n = obj.items.count()
+        n_sj = obj.sjablonen.count()
+        parts = []
+        if n:
+            url = reverse("admin:signage_contentitem_changelist") + f"?media={obj.pk}"
+            parts.append(str(format_html('<a href="{}">{} {}</a>', url, n, "inhoud" if n == 1 else "inhouden")))
+        if n_sj:
+            parts.append(f"{n_sj} sjabloon" if n_sj == 1 else f"{n_sj} sjablonen")
+        return mark_safe(", ".join(parts)) if parts else "–"
+
+    def save_model(self, request, obj, form, change):
+        if not obj.uploaded_by_id:
+            obj.uploaded_by = request.user
+        if "file" in form.changed_data:
+            obj.size = 0
+            obj.width = obj.height = None
+        super().save_model(request, obj, form, change)
+
+    def delete_model(self, request, obj):
+        if obj.items.exists() or obj.sjablonen.exists():
+            self.message_user(request, f"'{obj}' wordt nog gebruikt en kan niet weg.", messages.ERROR)
+            return
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        vrij = [m for m in queryset if not (m.items.exists() or m.sjablonen.exists())]
+        bezet = queryset.count() - len(vrij)
+        for m in vrij:
+            m.delete()
+        if bezet:
+            self.message_user(request, f"{bezet} bestand(en) worden nog gebruikt en zijn blijven staan.", messages.WARNING)
+
+    def get_urls(self):
+        return [
+            path("uploaden/", self.admin_site.admin_view(self.upload_view), name="signage_mediafile_upload"),
+        ] + super().get_urls()
+
+    def upload_view(self, request):
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        form = UploadForm(request.POST or None, request.FILES or None)
+        if request.method == "POST" and form.is_valid():
+            n = 0
+            for f in form.cleaned_data["bestanden"]:
+                mf = MediaFile(file=f, tags=form.cleaned_data["tags"], uploaded_by=request.user)
+                mf.save()
+                n += 1
+            self.message_user(request, f"{n} bestand(en) toegevoegd aan Media.", messages.SUCCESS)
+            return HttpResponseRedirect(reverse("admin:signage_mediafile_changelist"))
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Meerdere bestanden uploaden",
+            "opts": self.model._meta,
+            "form": form,
+        }
+        return TemplateResponse(request, "admin/signage/mediafile/uploaden.html", context)
+
+
+@admin.register(Sjabloon)
+class SjabloonAdmin(admin.ModelAdmin):
+    list_display = ["name", "layout", "color", "gebruikt", "voorbeeld", "is_active"]
+    list_filter = ["layout", "is_active"]
+    search_fields = ["name", "notes"]
+    autocomplete_fields = ["media"]
+    readonly_fields = ["voorbeeld"]
+    fieldsets = [
+        (None, {"fields": ["name", "layout", "color", "show_logo", "show_bar", "media", "is_active", "voorbeeld"]}),
+        ("Standaardteksten", {
+            "fields": ["kicker", "heading", "subheading", "info_rows"],
+            "description": "Worden gebruikt als de inhoud deze teksten leeg laat. Handig voor vaste meldingen.",
+        }),
+        (None, {"fields": ["notes"]}),
+    ]
+    actions = ["duplicate"]
+
+    @admin.display(description="voorbeeld")
+    def voorbeeld(self, obj):
+        if not obj.pk:
+            return "Na opslaan kun je hier een voorbeeld openen."
+        url = reverse("sjabloon_preview", args=[obj.pk])
+        return format_html('<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
+                           '<a href="{0}?orientation=landscape" target="_blank">liggend</a>', url)
+
+    @admin.display(description="gebruikt in")
+    def gebruikt(self, obj):
+        n = obj.items.count()
+        if not n:
+            return "–"
+        url = reverse("admin:signage_contentitem_changelist") + f"?sjabloon={obj.pk}"
+        return format_html('<a href="{}">{} {}</a>', url, n, "inhoud" if n == 1 else "inhouden")
+
+    def delete_model(self, request, obj):
+        if obj.items.exists():
+            self.message_user(request, "Dit sjabloon wordt nog gebruikt. Zet het op niet-actief in plaats van verwijderen.",
+                              messages.ERROR)
+            return
+        super().delete_model(request, obj)
+
+    @admin.action(description="Kopie maken")
+    def duplicate(self, request, queryset):
+        for sj in queryset:
+            sj.pk = None
+            sj.name = f"{sj.name} (kopie)"
+            sj.save()
+        self.message_user(request, f"{queryset.count()} sjabloon/sjablonen gekopieerd.")
+
+
 class RSSFeedForm(forms.ModelForm):
     class Meta:
         model = RSSFeed
@@ -674,7 +890,7 @@ def _link(name, url):
 
 
 # Volgorde binnen het blok Narrowcasting
-NARROWCASTING_VOLGORDE = ["Agenda", "ContentItem", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"]
+NARROWCASTING_VOLGORDE = ["Agenda", "ContentItem", "Sjabloon", "MediaFile", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"]
 
 
 def _app_list_met_agenda(request, app_label=None):

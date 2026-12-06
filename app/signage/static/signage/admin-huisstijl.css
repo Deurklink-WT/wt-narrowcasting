@@ -129,3 +129,12 @@ body.login { background: var(--wt-lavendel); }
 #content .module caption a { color: #fff; }
 /* In het venster boven de agenda staat de titel al in de kopbalk */
 body.popup #content > h1 { display: none; }
+
+/* Media */
+.wt-media-thumb { width: 96px; height: 64px; object-fit: cover; border-radius: 4px; background: #eee; display: block; }
+.wt-dropzone { display: block; border: 3px dashed #c9b3e6; border-radius: 10px; padding: 40px; text-align: center;
+  background: #faf8fd; cursor: pointer; margin: 16px 0; }
+.wt-dropzone.over { background: #efe6f8; border-color: var(--wt-paars); }
+.wt-dropzone input[type=file] { display: block; margin: 16px auto 0; }
+.wt-drop-tekst { font-size: 16px; }
+.wt-drop-lijst { display: block; margin-top: 10px; color: #555; font-size: 13px; }

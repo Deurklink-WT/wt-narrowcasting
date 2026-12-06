@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 
 from . import ov, rss, yesplan
-from .models import ContentItem, Screen
+from .models import ContentItem, Screen, Sjabloon
 
 _HERE = Path(__file__).resolve().parent
 
@@ -37,7 +37,7 @@ def serialize_item(item, request):
         "kind": item.kind,
         "title": item.title,
         "duration": item.duration,
-        "src": request.build_absolute_uri(item.file.url) if item.file else "",
+        "src": request.build_absolute_uri(src.url) if (src := item.source_file()) else "",
         "url": item.url,
         "start": timezone.localtime(item.start).isoformat() if item.start else None,
         "end": timezone.localtime(item.end).isoformat() if item.end else None,
@@ -62,12 +62,20 @@ def serialize_item(item, request):
         data["ov"] = {"title": item.heading or "Vertrektijden treinen", **dep}
         data["modified"] = data["modified"] + "|" + "|".join(f"{d['time']}{d['delay']}{d['track']}" for d in dep["items"])
     if item.kind == ContentItem.KIND_TEMPLATE:
+        sj = item.sjabloon
         data["template"] = {
-            "kicker": item.kicker,
-            "heading": item.heading,
-            "subheading": item.subheading,
+            "layout": sj.layout if sj else "wayfinding",
+            "color": sj.color if sj else "paars",
+            "logo": sj.show_logo if sj else True,
+            "bar": sj.show_bar if sj else True,
+            "arrow": item.arrow,
+            "kicker": item.text("kicker"),
+            "heading": item.text("heading"),
+            "subheading": item.text("subheading"),
             "rows": item.info_rows_list(),
         }
+        if sj:
+            data["modified"] += f"|sj{sj.pk}"
     return data
 
 
@@ -170,6 +178,53 @@ def preview(request, pk):
             },
         },
     )
+
+
+def _sjabloon_item(sj, request):
+    item = ContentItem(
+        pk=0, title=sj.name, kind=ContentItem.KIND_TEMPLATE, sjabloon=sj, duration=3600, arrow="up",
+        modified=timezone.now(),
+    )
+    if True:  # lege velden vullen met voorbeeldtekst, zodat je ziet hoe het eruitziet
+        voorbeeld = {
+            "wayfinding": ("Vandaag in de Pay zaal:", "Titel van de voorstelling", "Korte omschrijving", "Ingang: F|Rijen: 1 t/m 10|Stoelen: 10 t/m 32"),
+            "promotie": ("Binnenkort", "Titel van de voorstelling", "Do 12 maart · Grote zaal", ""),
+            "mededeling": ("Let op", "De zaal gaat om 19.30 uur open", "Garderobe beneden bij ingang B", ""),
+            "menukaart": ("Foyerbar", "Pauzedrankjes", "Bestel vooraf, dan staat het klaar", "Koffie of thee: € 3,20|Wijn wit/rood/rosé: € 5,50|Biertje: € 4,20|Bitterballen (8): € 7,50"),
+            "uitgang": ("Bedankt voor uw bezoek", "Uitgang", "Parkeergarage en tram", "Tram: 3 min lopen|Parkeergarage: niveau -1"),
+        }[sj.layout]
+        kicker, heading, sub, rows = voorbeeld
+        item.kicker = "" if sj.kicker else kicker
+        item.heading = "" if sj.heading else heading
+        item.subheading = "" if sj.subheading else sub
+        item.info_rows = "" if sj.info_rows else rows.replace("|", chr(10))
+    return serialize_item(item, request)
+
+
+@staff_member_required
+@never_cache
+def sjabloon_preview(request, pk):
+    sj = get_object_or_404(Sjabloon, pk=pk)
+    orientation = request.GET.get("orientation", "portrait")
+    return render(request, "signage/player.html", {"screen": None, "config": {
+        "api": f"/api/sjabloon/{sj.pk}/?orientation={orientation}",
+        "screen": {"name": "Voorbeeld", "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
+        "player_version": PLAYER_VERSION,
+        "preview": True,
+    }})
+
+
+@staff_member_required
+@never_cache
+def api_sjabloon(request, pk):
+    sj = get_object_or_404(Sjabloon, pk=pk)
+    orientation = request.GET.get("orientation", "portrait")
+    return JsonResponse({
+        "screen": {"name": "Voorbeeld", "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
+        "player_version": PLAYER_VERSION,
+        "server_time": timezone.localtime().isoformat(),
+        "items": [_sjabloon_item(sj, request)],
+    })
 
 
 @staff_member_required
