@@ -1,16 +1,28 @@
 /* Player voor Samsung Smart Signage (Tizen) en gewone browsers.
    Alles is ontworpen op 1080x1920 (staand) of 1920x1080 (liggend) en wordt geschaald. */
+/* Lettertype en kleuren zoals op wilminktheater.nl */
+@font-face {
+  font-family: "Source Sans 3"; font-style: normal; font-weight: 200 900; font-display: block;
+  src: url("fonts/SourceSans3-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Source Sans 3"; font-style: normal; font-weight: 200 900; font-display: block;
+  src: url("fonts/SourceSans3-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 :root {
-  --paars: #5b2a86;
-  --paars-donker: #432b7f;
-  --paars-licht: #875999;
-  --lavendel: #eae9f9;
-  --tekst-paars: #5e1d78;
+  --paars: #691e7c;
+  --paars-donker: #4e1460;
+  --paars-licht: #8b3fa0;
+  --rood: #e32219;
+  --lavendel: #f2f1ff;
+  --tekst-paars: #691e7c;
 }
 html, body {
   margin: 0; padding: 0; width: 100%; height: 100%;
   background: #000; overflow: hidden; cursor: none;
-  font-family: "Fira Sans", "SamsungOne", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: "Source Sans 3", "SamsungOne", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 #stage {
   position: absolute; left: 50%; top: 50%;
@@ -40,12 +52,7 @@ html, body {
   position: absolute; left: 0; right: 0; bottom: 0; height: 130px;
   background: linear-gradient(90deg, var(--paars-donker), var(--paars-licht));
 }
-.wt-logo {
-  display: inline-block; border: 3px solid #fff; border-radius: 14px; padding: 8px 16px 6px;
-  color: #fff; font-weight: 800; font-size: 30px; line-height: 1.05; letter-spacing: 0.5px;
-  text-transform: uppercase;
-}
-.wt-logo small { display: block; text-align: right; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
+.wt-logo { display: block; width: 300px; height: auto; }
 .wt-dots { border: 0; border-top: 3px dotted rgba(94, 29, 120, 0.55); margin: 0; }
 
 /* ---------- Sjabloon wayfinding/mededeling ---------- */
@@ -66,7 +73,7 @@ html, body {
 .tpl-rows { position: absolute; left: 0; right: 0; top: 1130px; bottom: 130px; padding: 30px 60px; display: flex; flex-direction: column; justify-content: center; }
 .tpl-row { padding: 26px 0; }
 .tpl-row + .tpl-row { border-top: 3px dotted rgba(94, 29, 120, 0.55); }
-.tpl-label { font-size: 36px; color: #3c2a55; }
+.tpl-label { font-size: 36px; color: #4e1460; }
 .tpl-value { font-size: 80px; font-weight: 800; line-height: 1.1; }
 #stage.landscape .tpl-photo { width: 1100px; height: 950px; }
 #stage.landscape .tpl-rows { left: 1100px; top: 0; bottom: 130px; }
@@ -86,16 +93,16 @@ html, body {
 .ov-event { padding: 30px 0 28px; }
 .ov-event + .ov-event { border-top: 3px dotted rgba(94, 29, 120, 0.55); }
 .ov-event.past { opacity: 0.4; }
-.ov-loc { font-size: 30px; text-transform: uppercase; letter-spacing: 1px; color: #3c2a55; }
+.ov-loc { font-size: 30px; text-transform: uppercase; letter-spacing: 1px; color: #4e1460; }
 .ov-name { font-size: 58px; font-weight: 800; line-height: 1.1; margin: 4px 0 14px; }
-.ov-extra { font-size: 30px; color: #3c2a55; margin: -6px 0 12px; }
+.ov-extra { font-size: 30px; color: #4e1460; margin: -6px 0 12px; }
 .ov-times { display: flex; flex-wrap: wrap; }
 .ov-time { margin-right: 46px; }
 .ov-time b { display: block; font-size: 50px; font-weight: 800; }
-.ov-time span { font-size: 26px; color: #3c2a55; }
+.ov-time span { font-size: 26px; color: #4e1460; }
 .ov-now {
   display: inline-block; vertical-align: middle; margin-left: 16px; padding: 4px 14px;
-  background: var(--paars); color: #fff; border-radius: 8px; font-size: 26px; letter-spacing: 1px;
+  background: var(--rood); color: #fff; border-radius: 8px; font-size: 26px; font-weight: 700; letter-spacing: 1px;
 }
 .ov-empty { font-size: 52px; font-weight: 700; padding: 80px 0; }
 .ov-foot { position: absolute; left: 50px; right: 50px; bottom: 44px; color: #fff; font-size: 30px; display: flex; justify-content: space-between; }

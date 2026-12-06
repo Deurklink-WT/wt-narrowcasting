@@ -139,11 +139,9 @@
   }
 
   function logo() {
-    var l = el('div', 'wt-logo');
-    l.appendChild(document.createTextNode('Wilminktheater'));
-    l.appendChild(el('br'));
-    l.appendChild(document.createTextNode('Muziekcentrum'));
-    l.appendChild(el('small', null, 'Enschede'));
+    var l = el('img', 'wt-logo');
+    l.src = '/static/signage/img/logo-wilminktheater.svg';
+    l.alt = 'Wilminktheater Muziekcentrum Enschede';
     return l;
   }
 
@@ -250,7 +248,7 @@
     foot.appendChild(footLeft); foot.appendChild(footRight);
     var bar = el('div', 'wt-bar'); bar.appendChild(foot);
     root.appendChild(bar);
-    if (data.source === 'demo') { footLeft.textContent = 'Voorbeelddata (demo-modus)'; }
+    if (data.source === 'demo') { footLeft.textContent = 'Voorbeeldgegevens (voorbeeldmodus)'; }
     else if (data.error) { footLeft.textContent = 'Laatst bekende gegevens'; }
 
     var pages = overviewPages(data.events || []);

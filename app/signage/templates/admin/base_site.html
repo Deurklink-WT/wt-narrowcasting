@@ -1,0 +1,14 @@
+{% extends "admin/base.html" %}
+{% load static %}
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'signage/admin-huisstijl.css' %}">
+<script>/* altijd de lichte huisstijl */try{localStorage.setItem("theme","light");}catch(e){}document.documentElement.dataset.theme="light";</script>{% endblock %}
+{% block branding %}
+<div id="site-name">
+  <a href="{% url 'admin:index' %}">
+    <img src="{% static 'signage/img/logo-wilminktheater.svg' %}" alt="Wilminktheater Muziekcentrum Enschede" class="wt-admin-logo">
+    <span>Narrowcasting</span>
+  </a>
+</div>
+{% endblock %}
+{% block nav-global %}{% endblock %}

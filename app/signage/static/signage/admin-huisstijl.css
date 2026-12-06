@@ -1,0 +1,75 @@
+/* Beheeromgeving in de stijl van wilminktheater.nl: Source Sans, paars en rood. */
+@font-face {
+  font-family: "Source Sans 3"; font-style: normal; font-weight: 200 900; font-display: swap;
+  src: url("fonts/SourceSans3-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Source Sans 3"; font-style: normal; font-weight: 200 900; font-display: swap;
+  src: url("fonts/SourceSans3-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root, html[data-theme="light"] {
+  --wt-paars: #691e7c;
+  --wt-paars-donker: #4e1460;
+  --wt-rood: #e32219;
+  --wt-rood-donker: #be1c15;
+  --wt-lavendel: #f2f1ff;
+  --wt-roze: #fff1f2;
+
+  --font-family-primary: "Source Sans 3", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --primary: var(--wt-paars);
+  --secondary: var(--wt-paars-donker);
+  --accent: #ffffff;
+  --primary-fg: #ffffff;
+  --header-color: #ffffff;
+  --header-branding-color: #ffffff;
+  --header-bg: var(--wt-paars);
+  --header-link-color: #ffffff;
+  --breadcrumbs-fg: #e9dcef;
+  --breadcrumbs-link-fg: #ffffff;
+  --breadcrumbs-bg: var(--wt-paars-donker);
+  --link-fg: var(--wt-paars);
+  --link-hover-color: var(--wt-rood);
+  --link-selected-fg: var(--wt-rood);
+  --hairline-color: #e8e3ee;
+  --selected-bg: var(--wt-lavendel);
+  --selected-row: var(--wt-roze);
+  --button-bg: var(--wt-rood);
+  --button-hover-bg: var(--wt-rood-donker);
+  --default-button-bg: var(--wt-rood);
+  --default-button-hover-bg: var(--wt-rood-donker);
+  --object-tools-bg: var(--wt-paars);
+  --object-tools-hover-bg: var(--wt-rood);
+  --darkened-bg: var(--wt-lavendel);
+}
+
+body { font-size: 15px; }
+h1, h2, h3, #site-name { font-weight: 700; }
+#content h1 { color: #000; font-size: 1.8rem; }
+#content h2 { color: var(--wt-rood); }
+
+/* Kopbalk met het logo van de website */
+#header { padding: 10px 40px; align-items: center; }
+#site-name a { display: flex; align-items: center; gap: 18px; text-decoration: none; }
+#site-name span { font-size: 1.35rem; letter-spacing: 0.5px; }
+.wt-admin-logo { height: 52px; width: auto; display: block; }
+
+/* Knoppen rond, zoals op de site */
+.button, input[type=submit], input[type=button], .submit-row input, a.button,
+.object-tools a { border-radius: 6px; font-weight: 600; }
+.module h2, .module caption, .inline-group h2 { background: var(--wt-paars); font-weight: 700; letter-spacing: 0.3px; }
+.module caption a { color: #fff; }
+fieldset.module h2, fieldset .fieldset-heading { background: var(--wt-paars); color: #fff; }
+#changelist-filter h2 { background: var(--wt-paars); color: #fff; }
+.paginator a:link, .paginator a:visited { background: var(--wt-paars); }
+.selector-chosen-title, .selector-chosen h2 { background: var(--wt-paars) !important; color: #fff; }
+
+/* Inlogscherm */
+body.login { background: var(--wt-lavendel); }
+.login #container { border-radius: 10px; overflow: hidden; box-shadow: 0 10px 30px rgba(105, 30, 124, 0.15); }
+.login #header { padding: 18px 30px; }
+.login #site-name a { justify-content: center; }
+
+.theme-toggle { display: none !important; }
