@@ -326,3 +326,42 @@ class AgendaZalenKeuzeTests(TestCase):
         self.assertEqual(self.client.get("/beheer/agenda/").status_code, 200)
         data = self.client.get("/beheer/agenda/data/", {"start": "2026-12-07", "end": "2026-12-08", "zalen": str(zaal.pk)})
         self.assertEqual(data.status_code, 200)
+
+
+RSS_VOORBEELD = b"""<?xml version="1.0"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>NOS Nieuws</title>
+<item><title>Eerste &amp; beste</title><description>&lt;p&gt;Tekst &lt;b&gt;met&lt;/b&gt; html&lt;/p&gt;</description>
+<pubDate>Sun, 06 Dec 2026 20:15:00 +0100</pubDate><enclosure url="https://x.nl/a.jpg" type="image/jpeg"/></item>
+<item><title>Tweede</title></item></channel></rss>"""
+
+ATOM_VOORBEELD = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Blog</title>
+<entry><title>Hallo</title><updated>2026-12-06T10:00:00Z</updated><summary>Kort</summary></entry></feed>"""
+
+
+class RSSTests(TestCase):
+    def test_rss(self):
+        from . import rss
+
+        title, items = rss.parse(RSS_VOORBEELD)
+        self.assertEqual(title, "NOS Nieuws")
+        self.assertEqual(items[0]["title"], "Eerste & beste")
+        self.assertEqual(items[0]["summary"], "Tekst met html")
+        self.assertEqual(items[0]["image"], "https://x.nl/a.jpg")
+        self.assertTrue(items[0]["date"].startswith("2026-12-06T20:15"))
+
+    def test_atom(self):
+        from . import rss
+
+        title, items = rss.parse(ATOM_VOORBEELD)
+        self.assertEqual((title, items[0]["title"], items[0]["summary"]), ("Blog", "Hallo", "Kort"))
+
+    def test_in_playlist(self):
+        group = ScreenGroup.objects.create(name="Foyer")
+        screen = Screen.objects.create(name="F1", group=group)
+        item = ContentItem.objects.create(title="Nieuws", kind="rss", url="https://feed.example/rss", rss_count=1)
+        item.groups.set([group])
+        with mock.patch("signage.rss.requests.get", return_value=mock.Mock(status_code=200, content=RSS_VOORBEELD)):
+            data = self.client.get(f"/api/player/{screen.key}/").json()
+        rss_item = data["items"][0]["rss"]
+        self.assertEqual(rss_item["title"], "NOS Nieuws")
+        self.assertEqual(len(rss_item["items"]), 1)

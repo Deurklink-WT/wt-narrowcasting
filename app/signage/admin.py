@@ -276,6 +276,19 @@ class ContentItemForm(forms.ModelForm):
                 self.add_error("heading", "Een sjabloon heeft minimaal een kop nodig.")
         if kind == ContentItem.KIND_WEBPAGE and not data.get("url"):
             self.add_error("url", "Vul het webadres in.")
+        if kind == ContentItem.KIND_RSS:
+            if not data.get("url"):
+                self.add_error("url", "Vul het adres van de RSS-feed in.")
+            else:
+                from . import rss
+
+                try:
+                    rss.fetch(data["url"])
+                except rss.RSSError as exc:
+                    self.add_error("url", f"Deze feed werkt niet: {exc}")
+            count = data.get("rss_count") or 0
+            if not 1 <= count <= 10:
+                self.add_error("rss_count", "Kies 1 tot 10 berichten.")
         start, end = data.get("start"), data.get("end")
         if start and end and end < start:
             self.add_error("end", "De einddatum ligt voor de startdatum.")
@@ -295,9 +308,9 @@ class ContentItemAdmin(admin.ModelAdmin):
     actions = ["duplicate"]
     fieldsets = [
         (None, {"fields": ["title", "kind", "is_active", "preview_links"]}),
-        ("Inhoud", {"fields": ["file", "url", "duration", "orientation"]}),
+        ("Inhoud", {"fields": ["file", "url", "rss_count", "duration", "orientation"]}),
         (
-            "Sjabloon (alleen bij soort huisstijl-sjabloon)",
+            "Sjabloon en kop (bij huisstijl-sjabloon; bij RSS alleen de kop)",
             {"fields": ["kicker", "heading", "subheading", "info_rows"], "classes": ["collapse"]},
         ),
         ("Waar", {"fields": ["groups", "screens"]}),
@@ -313,7 +326,7 @@ class ContentItemAdmin(admin.ModelAdmin):
     def thumb(self, obj):
         if obj.file and obj.kind in (ContentItem.KIND_IMAGE, ContentItem.KIND_TEMPLATE):
             return format_html('<img src="{}" style="height:48px;max-width:80px;object-fit:cover">', obj.file.url)
-        icons = {"video": "🎬", "webpage": "🌐", "dayoverview": "📅", "template": "🟪"}
+        icons = {"video": "🎬", "webpage": "🌐", "dayoverview": "📅", "template": "🟪", "rss": "📰"}
         return icons.get(obj.kind, "")
 
     @admin.display(description="status")

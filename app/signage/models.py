@@ -199,12 +199,14 @@ class ContentItem(models.Model):
     KIND_WEBPAGE = "webpage"
     KIND_TEMPLATE = "template"
     KIND_DAYOVERVIEW = "dayoverview"
+    KIND_RSS = "rss"
     KIND_CHOICES = [
         (KIND_IMAGE, "Afbeelding (JPG/PNG)"),
         (KIND_VIDEO, "Video (MP4)"),
         (KIND_WEBPAGE, "Webpagina"),
         (KIND_TEMPLATE, "Huisstijl-sjabloon: wayfinding/mededeling"),
         (KIND_DAYOVERVIEW, "Dagoverzicht uit Yesplan (automatisch)"),
+        (KIND_RSS, "Nieuws uit een RSS-feed (automatisch)"),
     ]
 
     title = models.CharField("titel (intern)", max_length=150)
@@ -217,11 +219,17 @@ class ContentItem(models.Model):
         blank=True,
         help_text="Afbeelding of video. Bij het sjabloon: de foto bovenaan.",
     )
-    url = models.URLField("webadres", blank=True, help_text="Alleen bij soort Webpagina.")
+    url = models.URLField(
+        "webadres", blank=True, max_length=500,
+        help_text="Bij Webpagina: de pagina. Bij RSS: het adres van de feed, bijv. https://feeds.nos.nl/nosnieuwsalgemeen",
+    )
+    rss_count = models.PositiveSmallIntegerField(
+        "aantal berichten", default=5, help_text="Bij RSS: hoeveel berichten er op het scherm komen (1 tot 10)."
+    )
 
     # Velden voor het huisstijl-sjabloon
     kicker = models.CharField("bovenregel", max_length=100, blank=True, help_text="Bijv. 'Vandaag in de Pay zaal:'")
-    heading = models.CharField("kop", max_length=100, blank=True, help_text="Bijv. 'CATS'")
+    heading = models.CharField("kop", max_length=100, blank=True, help_text="Bijv. 'CATS'. Bij RSS: de titel boven het nieuws (leeg = naam van de feed).")
     subheading = models.CharField("onderregel", max_length=200, blank=True)
     info_rows = models.TextField(
         "informatieregels",

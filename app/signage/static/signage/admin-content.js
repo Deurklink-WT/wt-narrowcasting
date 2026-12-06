@@ -9,14 +9,17 @@
     var kind = sel.value;
     var show = {
       file: kind === 'image' || kind === 'video' || kind === 'template',
-      url: kind === 'webpage'
+      url: kind === 'webpage' || kind === 'rss',
+      rss_count: kind === 'rss'
     };
     Object.keys(show).forEach(function (k) { var r = row(k); if (r) { r.style.display = show[k] ? '' : 'none'; } });
     var tpl = fieldset('heading');
     if (tpl) {
-      tpl.style.display = kind === 'template' ? '' : 'none';
+      // Bij RSS is alleen de kop nodig (titel boven het nieuws).
+      tpl.style.display = (kind === 'template' || kind === 'rss') ? '' : 'none';
+      ['kicker', 'subheading', 'info_rows'].forEach(function (k) { var r = row(k); if (r) { r.style.display = kind === 'rss' ? 'none' : ''; } });
       var d = row('heading').closest('details');
-      if (kind === 'template') { tpl.classList.remove('collapsed'); if (d) { d.open = true; } }
+      if (kind === 'template' || kind === 'rss') { tpl.classList.remove('collapsed'); if (d) { d.open = true; } }
     }
   }
   document.addEventListener('DOMContentLoaded', function () {

@@ -45,16 +45,16 @@
 #agenda .ev-name { font-weight: 700; }
 #agenda .ev-sub { font-size: 11px; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-#agenda .ev-yesplan { background: #efe6f4; border-color: #691e7c; cursor: pointer; }
+#agenda .ev-yesplan { background: #dcc4e6; border-color: #691e7c; cursor: pointer; }
 #agenda .ev-yesplan .fc-event-main, #agenda .ev-yesplan .fc-event-title, #agenda .ev-yesplan .fc-event-time { color: #4e1460; }
 #agenda .ev-yesplan.fc-daygrid-dot-event .fc-daygrid-event-dot { border-color: #691e7c; }
-#agenda .ev-inhoud { background: #fdecea; }
+#agenda .ev-inhoud { background: #f8cfcb; }
 #agenda .ev-inhoud .fc-event-main, #agenda .ev-inhoud .fc-event-title, #agenda .ev-inhoud .fc-event-time { color: #7a1410; }
 #agenda .fc-daygrid-block-event .fc-event-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #agenda .fc-daygrid-block-event .fc-event-main { padding: 1px 5px; }
 #agenda .fc-timegrid-event:hover { filter: brightness(0.97); z-index: 5 !important; }
 #agenda .fc-timegrid-col-events { margin: 0 3px; }
-#agenda .fc-event-past { opacity: 0.6; }
+#agenda .fc-event-past { opacity: 0.85; }
 
 .agenda-pop {
   position: absolute; z-index: 1000; width: 300px; background: #fff; border-radius: 10px;

@@ -210,6 +210,44 @@
     } else { done(root); }
   }
 
+  function renderRss(item, done) {
+    var data = item.rss || { title: 'Nieuws', items: [] };
+    var root = el('div', 'wt');
+    var header = el('div', 'ov-header');
+    header.appendChild(logo());
+    var clock = el('div', 'ov-clock', hhmm(theaterNow()));
+    header.appendChild(clock);
+    header.appendChild(el('div', 'ov-title', data.title || 'Nieuws'));
+    root.appendChild(header);
+    var list = el('div', 'rss-list');
+    var max = state.screen.orientation === 'landscape' ? 4 : 5;
+    var items = (data.items || []).slice(0, max);
+    items.forEach(function (n) {
+      var row = el('div', 'rss-item' + (n.image ? ' met-foto' : ''));
+      if (n.image) {
+        var img = el('div', 'rss-foto');
+        img.style.backgroundImage = 'url("' + n.image.replace(/"/g, '%22') + '")';
+        row.appendChild(img);
+      }
+      var txt = el('div', 'rss-tekst');
+      var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(n.date || '');
+      if (m) { txt.appendChild(el('div', 'rss-tijd', (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ' · ' + m[4] + ':' + m[5])); }
+      txt.appendChild(el('div', 'rss-kop', n.title));
+      if (n.summary) { txt.appendChild(el('div', 'rss-samenvatting', n.summary)); }
+      row.appendChild(txt);
+      list.appendChild(row);
+    });
+    if (!items.length) { list.appendChild(el('div', 'ov-empty', 'Geen nieuws beschikbaar.')); }
+    root.appendChild(list);
+    var foot = el('div', 'ov-foot');
+    foot.appendChild(el('span', null, data.source ? 'Bron: ' + data.source : ''));
+    var bar = el('div', 'wt-bar'); bar.appendChild(foot);
+    root.appendChild(bar);
+    clearInterval(state.clockTimer);
+    state.clockTimer = setInterval(function () { clock.textContent = hhmm(theaterNow()); }, 5000);
+    done(root);
+  }
+
   function overviewPages(events) {
     var per = state.screen.orientation === 'landscape' ? 4 : 6;
     var now = nowMs();
@@ -335,7 +373,7 @@
     var single = items.length === 1;
 
     // Eén statisch item: niet steeds opnieuw laden, alleen af en toe controleren.
-    if (single && sameItem(item, state.current) && item.kind !== 'dayoverview' && item.kind !== 'template') {
+    if (single && sameItem(item, state.current) && item.kind !== 'dayoverview' && item.kind !== 'template' && item.kind !== 'rss') {
       return schedule(15000);
     }
 
@@ -361,13 +399,15 @@
       state.timer = setTimeout(advance, secs * 1000);
     }
 
-    if (item.kind !== 'dayoverview') { clearInterval(state.pageTimer); clearInterval(state.clockTimer); }
+    if (item.kind !== 'dayoverview') { clearInterval(state.pageTimer); }
+    if (item.kind !== 'dayoverview' && item.kind !== 'rss') { clearInterval(state.clockTimer); }
     try {
       if (item.kind === 'image') { renderImage(item, done); }
       else if (item.kind === 'video') { renderVideo(item, done, advance, single); }
       else if (item.kind === 'webpage') { renderWebpage(item, done); }
       else if (item.kind === 'template') { renderTemplate(item, done); }
       else if (item.kind === 'dayoverview') { renderOverview(item, done); }
+      else if (item.kind === 'rss') { renderRss(item, done); }
       else { schedule(3000); }
     } catch (e) {
       schedule(5000);

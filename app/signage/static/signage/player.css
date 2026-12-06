@@ -115,3 +115,20 @@ html, body {
 #stage.landscape .ov-event { width: 50%; box-sizing: border-box; padding-right: 40px; border-top: 0; }
 #stage.landscape .ov-name { font-size: 48px; }
 #stage.landscape .ov-time b { font-size: 42px; }
+
+/* ---------- Nieuws (RSS) ---------- */
+.rss-list { position: absolute; left: 0; right: 0; top: 330px; bottom: 130px; padding: 10px 50px; overflow: hidden; }
+.rss-item { display: flex; gap: 30px; padding: 28px 0; align-items: flex-start; }
+.rss-item + .rss-item { border-top: 3px dotted rgba(94, 29, 120, 0.55); }
+.rss-foto { flex: 0 0 240px; height: 160px; border-radius: 12px; background: #ddd center / cover no-repeat; }
+.rss-tekst { flex: 1; min-width: 0; }
+.rss-tijd { font-size: 26px; color: #4e1460; text-transform: uppercase; letter-spacing: 1px; }
+.rss-kop { font-size: 44px; font-weight: 800; line-height: 1.12; margin: 4px 0 8px;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.rss-samenvatting { font-size: 28px; line-height: 1.3; color: #4e1460;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#stage.landscape .rss-list { top: 220px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 50px; align-content: start; }
+#stage.landscape .rss-item + .rss-item { border-top: 0; }
+#stage.landscape .rss-item:nth-child(n+3) { border-top: 3px dotted rgba(94, 29, 120, 0.55); }
+#stage.landscape .rss-kop { font-size: 38px; }
+#stage.landscape .rss-foto { flex-basis: 200px; height: 140px; }
