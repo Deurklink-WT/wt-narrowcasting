@@ -31,13 +31,14 @@ class ZaalKeuzeMixin:
             kwargs["queryset"] = YesplanZaal.objects.filter(is_active=True)
         field = super().formfield_for_manytomany(db_field, request, **kwargs)
         if db_field.name == "zalen":
-            field.choices = sorted(field.choices, key=lambda c: str(c[1]))
+            zalen = sorted(kwargs["queryset"], key=lambda z: z.sort_key())
+            field.choices = [(z.pk, str(z)) for z in zalen]
         return field
 
 
 @admin.register(YesplanZaal)
 class YesplanZaalAdmin(admin.ModelAdmin):
-    list_display = ["display_name", "gebouw_kolom", "code", "description", "is_active", "gebruikt_op"]
+    list_display = ["display_name", "code", "description", "is_active", "gebruikt_op"]
     list_display_links = ["code"]
     list_editable = ["display_name", "is_active"]
     list_filter = ["is_active"]
@@ -48,10 +49,6 @@ class YesplanZaalAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
-
-    @admin.display(description="gebouw")
-    def gebouw_kolom(self, obj):
-        return obj.gebouw or "-"
 
     @admin.display(description="gekoppeld aan")
     def gebruikt_op(self, obj):

@@ -174,3 +174,8 @@ class AgendaZalenTests(TestCase):
 
         self.assertEqual(YesplanZaal.default_display_name("WTUZ", "Wilminktheater - Urenco Zaal"), "Urenco Zaal")
         self.assertEqual(YesplanZaal.default_display_name("DKW", ""), "DKW")
+        self.assertEqual(YesplanZaal.default_display_name("WTPH", "Wilminktheater Penthouse"), "Penthouse")
+        mc = YesplanZaal(code="MCGZ", description="Muziekcentrum - Grote Zaal", display_name="Grote Zaal")
+        self.assertEqual(str(mc), "Grote Zaal")
+        wt = YesplanZaal(code="WTUZ", description="Wilminktheater - Urenco Zaal", display_name="Urenco Zaal")
+        self.assertEqual(str(wt), "Urenco Zaal")

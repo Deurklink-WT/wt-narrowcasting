@@ -43,28 +43,26 @@ class YesplanZaal(models.Model):
         ordering = ["code"]
 
     def __str__(self):
-        name = self.screen_name
-        return f"{self.gebouw} – {name}" if self.gebouw else name
+        return self.screen_name
 
     @property
     def screen_name(self):
         return self.display_name or self.description or self.code or self.yesplan_id
 
-    @property
-    def gebouw(self):
-        """Wilminktheater of Muziekcentrum, afgeleid uit de omschrijving of code in Yesplan."""
-        text = f"{self.description} {self.code}".lower()
-        if text.startswith("muziekcentrum") or self.code.upper().startswith("MC"):
-            return "Muziekcentrum"
-        if text.startswith("wilminktheater") or self.code.upper().startswith("WT"):
-            return "Wilminktheater"
-        return ""
+    def sort_key(self):
+        return self.screen_name.lower()
 
     @staticmethod
     def default_display_name(code, description):
-        if description:
-            return description.split(" - ", 1)[-1].strip()
-        return code
+        """'Wilminktheater - Urenco Zaal' wordt 'Urenco Zaal': iedereen kent de zalen bij naam."""
+        name = (description or code or "").strip()
+        for prefix in ("Wilminktheater", "Muziekcentrum"):
+            if name.lower().startswith(prefix.lower()):
+                rest = name[len(prefix):].lstrip(" -–").strip()
+                if rest:
+                    name = rest[0].upper() + rest[1:]
+                break
+        return name
 
 
 ZAAL_HELP = (
