@@ -87,3 +87,19 @@
 .agenda-modal-title { font-weight: 700; font-size: 17px; }
 .agenda-modal-close { background: none; border: 0; color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
 #agenda-frame { flex: 1; width: 100%; border: 0; }
+
+/* Zalen aan/uit vinken */
+.agenda-zalen { margin: 4px 0 10px; }
+.agenda-zalen[hidden] { display: none; }
+.agenda-zalen summary { cursor: pointer; font-weight: 600; color: #691e7c; padding: 4px 0; }
+.agenda-zalen summary span { font-weight: 400; color: #333; }
+.zalen-body { padding: 8px 0 4px; }
+.zalen-knoppen { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.zalen-knoppen .zalen-alle, .zalen-knoppen .zalen-geen { background: #fff !important; color: #691e7c !important; border: 1px solid #d7cde0 !important; }
+.zalen-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid #d7cde0; background: #fff; cursor: pointer; font-size: 13px; user-select: none;
+}
+.chip input { margin: 0; }
+.chip.aan { background: #efe6f4; border-color: #691e7c; color: #4e1460; }

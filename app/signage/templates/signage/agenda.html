@@ -21,6 +21,19 @@
     <label class="chk"><input type="checkbox" id="toon-inhoud" checked> <span class="dot dot-inhoud"></span> Geplande inhoud</label>
     <span id="agenda-status" class="agenda-status"></span>
   </div>
+  <details id="agenda-zalen" class="agenda-zalen">
+    <summary>Zalen: <span id="zalen-samenvatting">alle zalen</span></summary>
+    <div class="zalen-body">
+      <div class="zalen-knoppen">
+        <button type="button" class="button zalen-alle">Alles aan</button>
+        <button type="button" class="button zalen-geen">Alles uit</button>
+        <button type="button" class="button zalen-opslaan" hidden>Opslaan als agenda van <span></span></button>
+      </div>
+      <div class="zalen-chips">
+        {% for z in zalen %}<label class="chip"><input type="checkbox" value="{{ z.pk }}" checked> {{ z }}</label>{% endfor %}
+      </div>
+    </div>
+  </details>
   {% if can_add %}<p class="agenda-hint">Sleep over een leeg stuk om iets nieuws te plannen. Versleep een rood blok of trek aan de boven- of onderrand om de tijd te wijzigen. Klik op een voorstelling om er een mededeling voor te maken.</p>{% endif %}
   <div id="agenda"></div>
   <div id="agenda-modal" class="agenda-modal" hidden>
@@ -42,6 +55,7 @@
   </div>
 </div>
 {{ add_url|json_script:"agenda-add-url" }}
+{{ agenda_zalen|json_script:"agenda-zalen-data" }}
 <form id="agenda-csrf" hidden>{% csrf_token %}</form>
 <script>
 (function () {
@@ -79,6 +93,60 @@
     return '';
   }
   function hidePop() { pop.hidden = true; }
+
+  // ---- Zalen aan/uit vinken (per scherm of schermgroep) ----
+  var ZD = JSON.parse(document.getElementById('agenda-zalen-data').textContent);
+  var zalenBox = document.getElementById('agenda-zalen');
+  var zaalChecks = Array.prototype.slice.call(zalenBox.querySelectorAll('.zalen-chips input'));
+  var samenvatting = document.getElementById('zalen-samenvatting');
+  var opslaanBtn = zalenBox.querySelector('.zalen-opslaan');
+  var opgeslagen = [];
+  function gekozen() { return zaalChecks.filter(function (c) { return c.checked; }).map(function (c) { return +c.value; }); }
+  function zaalParam() {
+    if (filterSel.value.indexOf('zaal:') === 0) { return 'alle'; }
+    var ids = gekozen();
+    return ids.length === zaalChecks.length ? 'alle' : ids.join(',');
+  }
+  function zelfde(a, b) { return a.length === b.length && a.every(function (x) { return b.indexOf(x) !== -1; }); }
+  function toonZalenStatus() {
+    var ids = gekozen();
+    var isZaal = filterSel.value.indexOf('zaal:') === 0;
+    zalenBox.hidden = isZaal;
+    samenvatting.textContent = ids.length === zaalChecks.length ? 'alle zalen'
+      : ids.length === 0 ? 'geen zalen' : ids.length + ' van ' + zaalChecks.length + ' zalen';
+    zaalChecks.forEach(function (c) { c.parentNode.classList.toggle('aan', c.checked); });
+    var naam = filterSel.options[filterSel.selectedIndex].text;
+    var keuze = ids.length === zaalChecks.length ? [] : ids;
+    var magOpslaan = ZD.mag_opslaan && /^(groep|scherm):/.test(filterSel.value);
+    opslaanBtn.hidden = !magOpslaan || zelfde(keuze, opgeslagen);
+    opslaanBtn.querySelector('span').textContent = naam;
+  }
+  function laadZalenVoorFilter() {
+    opgeslagen = (ZD.zalen[filterSel.value] || []).slice();
+    zaalChecks.forEach(function (c) { c.checked = !opgeslagen.length || opgeslagen.indexOf(+c.value) !== -1; });
+    toonZalenStatus();
+  }
+  zaalChecks.forEach(function (c) { c.addEventListener('change', function () { toonZalenStatus(); cal.refetchEvents(); }); });
+  zalenBox.querySelector('.zalen-alle').addEventListener('click', function () {
+    zaalChecks.forEach(function (c) { c.checked = true; }); toonZalenStatus(); cal.refetchEvents();
+  });
+  zalenBox.querySelector('.zalen-geen').addEventListener('click', function () {
+    zaalChecks.forEach(function (c) { c.checked = false; }); toonZalenStatus(); cal.refetchEvents();
+  });
+  opslaanBtn.addEventListener('click', function () {
+    var ids = gekozen(); if (ids.length === zaalChecks.length) { ids = []; }
+    var token = document.querySelector('#agenda-csrf input[name=csrfmiddlewaretoken]').value;
+    fetch('{% url "agenda_zalen_opslaan" %}', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+      body: JSON.stringify({ f: filterSel.value, zalen: ids })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      if (!res.ok) { throw new Error(res.error); }
+      ZD.zalen[filterSel.value] = ids; opgeslagen = ids.slice();
+      status.textContent = 'Agenda-zalen opgeslagen.'; status.className = 'agenda-status';
+      toonZalenStatus();
+    }).catch(function (err) { status.textContent = 'Niet opgeslagen: ' + err.message; status.className = 'agenda-status error'; });
+  });
 
   // Verslepen of oprekken van een gepland blok meteen opslaan.
   function saveMove(info) {
@@ -173,7 +241,8 @@
       status.textContent = 'Laden…';
       var url = '{% url "agenda_data" %}?start=' + encodeURIComponent(info.startStr) +
         '&end=' + encodeURIComponent(info.endStr) + '&f=' + encodeURIComponent(filterSel.value) +
-        '&yesplan=' + (chkY.checked ? 1 : 0) + '&inhoud=' + (chkI.checked ? 1 : 0);
+        '&yesplan=' + (chkY.checked ? 1 : 0) + '&inhoud=' + (chkI.checked ? 1 : 0) +
+        '&zalen=' + encodeURIComponent(zaalParam());
       fetch(url, { credentials: 'same-origin' })
         .then(function (r) { if (!r.ok) { throw new Error('fout ' + r.status); } return r.json(); })
         .then(function (data) {
@@ -242,8 +311,10 @@
     },
     datesSet: function (arg) { hidePop(); remember(arg.view.type); }
   });
+  laadZalenVoorFilter();
   cal.render();
 
+  filterSel.addEventListener('change', laadZalenVoorFilter);
   [filterSel, chkY, chkI].forEach(function (el) {
     el.addEventListener('change', function () { remember(); hidePop(); cal.refetchEvents(); });
   });

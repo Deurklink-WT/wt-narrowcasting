@@ -14,6 +14,7 @@ urlpatterns = [
     path("beheer/agenda/", agenda.agenda, name="agenda"),
     path("beheer/agenda/data/", agenda.agenda_data, name="agenda_data"),
     path("beheer/agenda/verplaats/", agenda.agenda_move, name="agenda_move"),
+    path("beheer/agenda/zalen/", agenda.agenda_zalen_opslaan, name="agenda_zalen_opslaan"),
     path("beheer/", admin.site.urls),
     path("", include("signage.urls")),
 ]

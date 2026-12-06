@@ -309,3 +309,20 @@ class AgendaVerplaatsTests(TestCase):
         resp = self.post(item, ("2026-12-07T14:00:00+01:00", "2026-12-07T16:00:00+01:00"),
                          ("2026-12-07T16:00:00+01:00", "2026-12-07T15:00:00+01:00"))
         self.assertEqual(resp.status_code, 400)
+
+
+class AgendaZalenKeuzeTests(TestCase):
+    def test_opslaan_als_agenda(self):
+        import json
+        from .models import YesplanZaal
+
+        self.client.force_login(User.objects.create_superuser("z", "z@example.org", "x"))
+        zaal = YesplanZaal.objects.create(yesplan_id="9", code="WTPY", display_name="PAY. Zaal")
+        screen = Screen.objects.create(name="Kassa")
+        resp = self.client.post("/beheer/agenda/zalen/", json.dumps({"f": f"scherm:{screen.pk}", "zalen": [zaal.pk]}),
+                                content_type="application/json")
+        self.assertTrue(resp.json()["ok"])
+        self.assertEqual(list(screen.zalen.all()), [zaal])
+        self.assertEqual(self.client.get("/beheer/agenda/").status_code, 200)
+        data = self.client.get("/beheer/agenda/data/", {"start": "2026-12-07", "end": "2026-12-08", "zalen": str(zaal.pk)})
+        self.assertEqual(data.status_code, 200)

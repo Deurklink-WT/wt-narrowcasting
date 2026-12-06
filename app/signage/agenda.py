@@ -119,11 +119,25 @@ def _target_text(item):
 @staff_member_required
 @never_cache
 def agenda(request):
+    groups = allowed_groups(request.user).order_by("name").prefetch_related("zalen")
+    screens = (
+        Screen.objects.filter(is_active=True).order_by("name").select_related("group").prefetch_related("zalen", "group__zalen")
+        if can_manage_all(request.user) else []
+    )
+    agenda_zalen = {f"groep:{g.pk}": [z.pk for z in g.zalen.all()] for g in groups}
+    eigen = {}
+    for sc in screens:
+        own = [z.pk for z in sc.zalen.all()]
+        eigen[f"scherm:{sc.pk}"] = bool(own)
+        agenda_zalen[f"scherm:{sc.pk}"] = own or ([z.pk for z in sc.group.zalen.all()] if sc.group_id else [])
     context = {
         **admin.site.each_context(request),
+        "agenda_zalen": {"zalen": agenda_zalen, "eigen": eigen,
+                         "mag_opslaan": request.user.has_perm("signage.change_screen")
+                         and request.user.has_perm("signage.change_screengroup")},
         "title": "Agenda",
-        "groups": allowed_groups(request.user).order_by("name"),
-        "screens": Screen.objects.filter(is_active=True).order_by("name") if can_manage_all(request.user) else [],
+        "groups": groups,
+        "screens": screens,
         "zalen": sorted(YesplanZaal.objects.filter(is_active=True), key=lambda z: z.sort_key()),
         "add_url": reverse("admin:signage_contentitem_add"),
         "can_add": request.user.has_perm("signage.add_contentitem"),
@@ -139,6 +153,11 @@ def agenda_data(request):
     last = min(max(last, first), first + timedelta(days=MAX_DAYS))
     kind, obj = _parse_filter(request.GET.get("f"), request.user)
     items, zalen = _items_and_zalen(kind, obj, request.user)
+    keuze = request.GET.get("zalen")
+    if keuze is not None and kind != "zaal":
+        # Zalen die in de agenda zelf zijn aangevinkt gaan voor; 'alle' = geen beperking.
+        ids = [i for i in keuze.split(",") if i.isdigit()]
+        zalen = [] if keuze == "alle" else list(YesplanZaal.objects.filter(pk__in=ids)) or [YesplanZaal(yesplan_id="-")]
 
     events = []
     if request.GET.get("yesplan", "1") == "1":
@@ -178,9 +197,6 @@ def agenda_data(request):
         can_edit = request.user.has_perm("signage.change_contentitem")
         for item in items:
             for occ in _occurrences(item, first, last):
-                if item.kind == ContentItem.KIND_DAYOVERVIEW and not occ["allDay"]:
-                    # Het dagoverzicht draait de hele dag: in de balk bovenaan in plaats van een groot blok.
-                    occ = {"start": occ["start"][:10], "allDay": True}
                 events.append(
                     {
                         **occ,
@@ -256,4 +272,22 @@ def agenda_move(request):
     if item.start and item.end and item.end <= item.start:
         return JsonResponse({"ok": False, "error": "Het einde moet na het begin liggen."}, status=400)
     item.save()
+    return JsonResponse({"ok": True})
+
+
+@staff_member_required
+@require_POST
+def agenda_zalen_opslaan(request):
+    """De aangevinkte zalen vastleggen als agenda van een scherm of schermgroep."""
+    if not (request.user.has_perm("signage.change_screen") and request.user.has_perm("signage.change_screengroup")):
+        return JsonResponse({"ok": False, "error": "Je mag schermen niet wijzigen."}, status=403)
+    try:
+        data = json.loads(request.body)
+        ids = [int(i) for i in data.get("zalen", [])]
+    except (ValueError, TypeError):
+        return JsonResponse({"ok": False, "error": "Onbegrijpelijke keuze."}, status=400)
+    kind, obj = _parse_filter(data.get("f"), request.user)
+    if kind not in ("groep", "scherm"):
+        return JsonResponse({"ok": False, "error": "Kies eerst een scherm of schermgroep."}, status=400)
+    obj.zalen.set(YesplanZaal.objects.filter(pk__in=ids))
     return JsonResponse({"ok": True})
