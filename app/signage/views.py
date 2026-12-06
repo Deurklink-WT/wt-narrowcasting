@@ -62,7 +62,7 @@ def serialize_item(item, request):
         data["ov"] = {"title": item.heading or "Vertrektijden treinen", **dep}
         data["modified"] = data["modified"] + "|" + "|".join(f"{d['time']}{d['delay']}{d['track']}" for d in dep["items"])
     if item.kind == ContentItem.KIND_TEMPLATE:
-        sj = item.sjabloon
+        sj = item._sj()
         data["template"] = {
             "layout": sj.layout if sj else "wayfinding",
             "color": sj.color if sj else "paars",
@@ -180,34 +180,69 @@ def preview(request, pk):
     )
 
 
+VOORBEELDTEKST = {
+    "wayfinding": ("Vandaag in de Pay zaal:", "Titel van de voorstelling", "Korte omschrijving",
+                   "Ingang: F|Rijen: 1 t/m 10|Stoelen: 10 t/m 32"),
+    "promotie": ("Binnenkort", "Titel van de voorstelling", "Do 12 maart · Grote zaal", ""),
+    "mededeling": ("Let op", "De zaal gaat om 19.30 uur open", "Garderobe beneden bij ingang B", ""),
+    "menukaart": ("Foyerbar", "Pauzedrankjes", "Bestel vooraf, dan staat het klaar",
+                  "Koffie of thee: € 3,20|Wijn wit/rood/rosé: € 5,50|Biertje: € 4,20|Bitterballen (8): € 7,50"),
+    "uitgang": ("Bedankt voor uw bezoek", "Uitgang", "Parkeergarage en tram", "Tram: 3 min lopen|Parkeergarage: niveau -1"),
+}
+TEKSTVELDEN = ("kicker", "heading", "subheading", "info_rows")
+
+
 def _sjabloon_item(sj, request):
-    item = ContentItem(
-        pk=0, title=sj.name, kind=ContentItem.KIND_TEMPLATE, sjabloon=sj, duration=3600, arrow="up",
-        modified=timezone.now(),
-    )
-    if True:  # lege velden vullen met voorbeeldtekst, zodat je ziet hoe het eruitziet
-        voorbeeld = {
-            "wayfinding": ("Vandaag in de Pay zaal:", "Titel van de voorstelling", "Korte omschrijving", "Ingang: F|Rijen: 1 t/m 10|Stoelen: 10 t/m 32"),
-            "promotie": ("Binnenkort", "Titel van de voorstelling", "Do 12 maart · Grote zaal", ""),
-            "mededeling": ("Let op", "De zaal gaat om 19.30 uur open", "Garderobe beneden bij ingang B", ""),
-            "menukaart": ("Foyerbar", "Pauzedrankjes", "Bestel vooraf, dan staat het klaar", "Koffie of thee: € 3,20|Wijn wit/rood/rosé: € 5,50|Biertje: € 4,20|Bitterballen (8): € 7,50"),
-            "uitgang": ("Bedankt voor uw bezoek", "Uitgang", "Parkeergarage en tram", "Tram: 3 min lopen|Parkeergarage: niveau -1"),
-        }[sj.layout]
-        kicker, heading, sub, rows = voorbeeld
-        item.kicker = "" if sj.kicker else kicker
-        item.heading = "" if sj.heading else heading
-        item.subheading = "" if sj.subheading else sub
-        item.info_rows = "" if sj.info_rows else rows.replace("|", chr(10))
+    """Een voorbeeld-inhoud voor een sjabloon. Met ?live=1 komen de (nog niet opgeslagen) waarden uit
+    het formulier mee, zodat het voorbeeld in het beheer direct meeverandert."""
+    from .models import MediaFile
+
+    g = request.GET
+    item = ContentItem(pk=0, title=sj.name or "Voorbeeld", kind=ContentItem.KIND_TEMPLATE, sjabloon=sj,
+                       duration=3600, arrow="up", modified=timezone.now())
+    if g.get("live") == "1":
+        # Formulier van een sjabloon: opmaak en standaardteksten
+        if g.get("layout") in dict(Sjabloon.LAYOUT_CHOICES):
+            sj.layout = g["layout"]
+        if g.get("color") in dict(Sjabloon.COLOR_CHOICES):
+            sj.color = g["color"]
+        if "logo" in g:
+            sj.show_logo = g["logo"] == "1"
+        if "bar" in g:
+            sj.show_bar = g["bar"] == "1"
+        target = item if g.get("inhoud") == "1" else sj
+        for f in TEKSTVELDEN:
+            if f in g:
+                setattr(target, f, g[f][:500])
+        if "arrow" in g:
+            item.arrow = g["arrow"]
+        if g.get("media", "").isdigit():
+            media = MediaFile.objects.filter(pk=g["media"], kind="image").first()
+            if g.get("inhoud") == "1":
+                item.media = media
+            else:
+                sj.media = media
+        elif "media" in g and g.get("inhoud") != "1":
+            sj.media = None
+    # Velden die nergens zijn ingevuld tonen voorbeeldtekst, zodat je ziet hoe het eruitziet.
+    voorbeeld = dict(zip(TEKSTVELDEN, VOORBEELDTEKST.get(sj.layout, VOORBEELDTEKST["wayfinding"])))
+    for f in TEKSTVELDEN:
+        if not getattr(item, f) and not getattr(sj, f):
+            setattr(item, f, voorbeeld[f].replace("|", chr(10)))
     return serialize_item(item, request)
 
 
 @staff_member_required
 @never_cache
 def sjabloon_preview(request, pk):
-    sj = get_object_or_404(Sjabloon, pk=pk)
-    orientation = request.GET.get("orientation", "portrait")
+    """Voorbeeld van een sjabloon. pk 0 = nieuw sjabloon (nog niet opgeslagen)."""
+    if pk:
+        get_object_or_404(Sjabloon, pk=pk)
+    params = request.GET.copy()
+    orientation = params.get("orientation", "portrait")
+    params["orientation"] = orientation
     return render(request, "signage/player.html", {"screen": None, "config": {
-        "api": f"/api/sjabloon/{sj.pk}/?orientation={orientation}",
+        "api": f"/api/sjabloon/{pk}/?{params.urlencode()}",
         "screen": {"name": "Voorbeeld", "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
         "player_version": PLAYER_VERSION,
         "preview": True,
@@ -217,7 +252,7 @@ def sjabloon_preview(request, pk):
 @staff_member_required
 @never_cache
 def api_sjabloon(request, pk):
-    sj = get_object_or_404(Sjabloon, pk=pk)
+    sj = get_object_or_404(Sjabloon, pk=pk) if pk else Sjabloon(name="Voorbeeld")
     orientation = request.GET.get("orientation", "portrait")
     return JsonResponse({
         "screen": {"name": "Voorbeeld", "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},

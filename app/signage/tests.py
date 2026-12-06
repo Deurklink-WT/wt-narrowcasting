@@ -531,3 +531,25 @@ class MediaEnSjabloonTests(TestCase):
         menu = Sjabloon.objects.create(name="Bar", layout="menukaart")
         rows = self.client.get(f"/api/sjabloon/{menu.pk}/").json()["items"][0]["template"]["rows"]
         self.assertEqual(rows[0]["label"], "Koffie of thee")
+
+
+class LiveVoorbeeldTests(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser("vb", "vb@example.org", "x"))
+
+    def test_live_sjabloon(self):
+        r = self.client.get("/api/sjabloon/0/", {"live": "1", "layout": "uitgang", "color": "rood", "logo": "0",
+                                                  "heading": "Nooduitgang", "info_rows": ""}).json()
+        t = r["items"][0]["template"]
+        self.assertEqual((t["layout"], t["color"], t["logo"], t["heading"]), ("uitgang", "rood", False, "Nooduitgang"))
+        self.assertEqual(t["kicker"], "Bedankt voor uw bezoek")  # voorbeeldtekst voor leeg veld
+
+    def test_live_inhoud(self):
+        from .models import Sjabloon
+
+        sj = Sjabloon.objects.create(name="Bar", layout="menukaart", kicker="Foyerbar")
+        r = self.client.get(f"/api/sjabloon/{sj.pk}/", {"live": "1", "inhoud": "1", "heading": "Wijnkaart",
+                                                         "kicker": "", "info_rows": "Rood: € 5"}).json()
+        t = r["items"][0]["template"]
+        self.assertEqual((t["kicker"], t["heading"], t["rows"][0]["label"]), ("Foyerbar", "Wijnkaart", "Rood"))
+        self.assertEqual(self.client.get("/voorbeeld/sjabloon/0/?live=1&layout=promotie").status_code, 200)

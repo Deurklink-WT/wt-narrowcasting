@@ -448,20 +448,28 @@ class ContentItem(models.Model):
     def __str__(self):
         return self.title
 
+    def _sj(self):
+        # Ook een nog niet opgeslagen sjabloon (voorbeeld in het beheer) meenemen.
+        if self.sjabloon_id or self._state.fields_cache.get("sjabloon") is not None:
+            return self.sjabloon
+        return None
+
     def source_file(self):
         """Het bestand dat het scherm toont: uit Media, los geüpload, of de standaardfoto van het sjabloon."""
         if self.media_id:
             return self.media.file
         if self.file:
             return self.file
-        if self.kind == self.KIND_TEMPLATE and self.sjabloon_id and self.sjabloon.media_id:
-            return self.sjabloon.media.file
+        sj = self._sj()
+        if self.kind == self.KIND_TEMPLATE and sj and sj.media_id:
+            return sj.media.file
         return None
 
     def text(self, field):
         value = getattr(self, field)
-        if not value and self.sjabloon_id:
-            value = getattr(self.sjabloon, field)
+        sj = self._sj()
+        if not value and sj:
+            value = getattr(sj, field)
         return value
 
     def info_rows_list(self):

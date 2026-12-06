@@ -414,7 +414,7 @@ class ContentItemAdmin(admin.ModelAdmin):
     ]
 
     class Media:
-        js = ["signage/admin-content.js"]
+        js = ["signage/admin-content.js", "signage/admin-voorbeeld.js"]
 
     # ---- kolommen ----
     @admin.display(description="")
@@ -784,6 +784,9 @@ class SjabloonAdmin(admin.ModelAdmin):
         (None, {"fields": ["notes"]}),
     ]
     actions = ["duplicate"]
+
+    class Media:
+        js = ["signage/admin-voorbeeld.js"]
 
     @admin.display(description="voorbeeld")
     def voorbeeld(self, obj):
