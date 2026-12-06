@@ -317,7 +317,8 @@
     select: function (sel) {
       var start = sel.start, end = sel.end;
       if (sel.allDay) { end = new Date(end.getTime() - 60 * 1000); }
-      openForm(ADD_URL + '?start=' + encodeURIComponent(local(start)) +
+      openForm(ADD_URL + '?kind=template' + (WAYFINDING_ID ? '&sjabloon=' + WAYFINDING_ID : '') +
+        '&start=' + encodeURIComponent(local(start)) +
         '&end=' + encodeURIComponent(local(end)) + targetParams(), 'Nieuwe planning');
     },
     datesSet: function (arg) { hidePop(); remember(arg.view.type); }
