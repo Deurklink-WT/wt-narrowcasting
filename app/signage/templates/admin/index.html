@@ -2,7 +2,7 @@
 {% block content %}
 <a class="wt-agenda-tegel" href="{% url 'agenda' %}">
   <span class="ico">📅</span>
-  <span><b>Agenda</b><span>Weekoverzicht met de voorstellingen uit Yesplan en wat er op de schermen gepland staat.</span></span>
+  <span><b>Agenda</b><span>Voorstellingen en planning per week</span></span>
 </a>
 {{ block.super }}
 {% endblock %}
@@ -14,7 +14,6 @@
     <p class="wt-ingelogd" style="padding:8px 10px 0;margin:0">Ingelogd als <b>{% firstof user.get_short_name user.get_username %}</b></p>
     <ul style="padding:6px 10px 10px 28px">
       {% if user.has_usable_password %}<li><a href="{% url 'admin:password_change' %}">Wachtwoord wijzigen</a></li>{% endif %}
-      <li><a href="https://www.wilminktheater.nl/" target="_blank" rel="noopener">Website wilminktheater.nl</a></li>
       <li><form method="post" action="{% url 'admin:logout' %}" class="wt-logout">{% csrf_token %}<button type="submit">Afmelden</button></form></li>
     </ul>
   </div>

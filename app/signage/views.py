@@ -101,6 +101,7 @@ def items_for_screen(screen):
         # items die binnen een dag starten alvast meesturen, de player bewaakt de exacte tijd
         .filter(Q(start__isnull=True) | Q(start__lte=now + timedelta(days=1)))
         .distinct()
+        .select_related("media", "sjabloon__media", "rss_feed")
         .order_by("order", "title")
     )
     return list(qs)

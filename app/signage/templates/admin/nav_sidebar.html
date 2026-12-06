@@ -13,7 +13,6 @@
       {% if user.has_usable_password %}
       <tr><th scope="row"><a href="{% url 'admin:password_change' %}">Wachtwoord wijzigen</a></th></tr>
       {% endif %}
-      <tr><th scope="row"><a href="https://www.wilminktheater.nl/" target="_blank" rel="noopener">Website wilminktheater.nl</a></th></tr>
       <tr><th scope="row">
         <form method="post" action="{% url 'admin:logout' %}" class="wt-logout">{% csrf_token %}
           <button type="submit">Afmelden</button>

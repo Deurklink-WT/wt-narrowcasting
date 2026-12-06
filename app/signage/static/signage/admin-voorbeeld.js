@@ -13,7 +13,7 @@
 
     var box = document.createElement('div');
     box.className = 'wt-voorbeeld';
-    box.innerHTML = '<div class="wt-voorbeeld-kop">Voorbeeld <span>verandert mee terwijl je typt · voorbeeldtekst in plaats van lege velden</span></div>' +
+    box.innerHTML = '<div class="wt-voorbeeld-kop">Voorbeeld</div>' +
       '<div class="wt-voorbeeld-schermen">' +
       '<div><iframe class="staand" title="Voorbeeld staand"></iframe><small>staand</small></div>' +
       '<div><iframe class="liggend" title="Voorbeeld liggend"></iframe><small>liggend</small></div></div>' +

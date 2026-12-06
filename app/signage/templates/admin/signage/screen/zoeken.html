@@ -6,15 +6,11 @@
 {% endblock %}
 {% block content %}
 <div id="content-main" class="wt-zoeken">
-  <p class="wt-uitleg">De server zoekt in het netwerk naar Samsung-schermen: apparaten waarop poort 1515 (MDC, de afstandsbediening via het netwerk) openstaat.
-  Gevonden schermen koppel je aan een scherm in de lijst. Daarna kun je ze aan- en uitzetten en een <b>testbeeld</b> geven om ze in het gebouw terug te vinden.</p>
-
   <form method="post" class="wt-zoek-form">{% csrf_token %}
     <input type="hidden" name="doe" value="zoek">
     <label>Netwerk <input type="text" name="netwerk" value="{{ netwerk }}" size="18"></label>
     <label>MDC-pincode <input type="text" name="pin" value="{{ pin }}" size="6"></label>
     <button type="submit" class="button default" onclick="this.textContent='Bezig met zoeken…';">Zoeken</button>
-    <span class="wt-hint">Duurt ongeveer 5 tot 15 seconden.</span>
   </form>
   {% if error %}<ul class="messagelist"><li class="error">{{ error }}</li></ul>{% endif %}
 
@@ -58,14 +54,12 @@
     </tbody>
   </table>
   {% else %}
-  <p>Geen schermen gevonden in <code>{{ netwerk }}</code>. Controleer of het scherm aan staat (of 'netwerk stand-by' aan heeft), in dit netwerk zit en MDC via het netwerk aan staat
-  (Samsung: Menu › Systeem › Afstandsbediening / MDC-verbinding: <i>RS232C MDC</i> → <i>Netwerk</i>).</p>
+  <p>Geen schermen gevonden in <code>{{ netwerk }}</code>. Staat MDC via het netwerk aan op het scherm?</p>
   {% endif %}
   {% endif %}
 
   {% if players %}
-  <h2 class="wt-kop">Schermen die de schermpagina openen</h2>
-  <p class="wt-hint">Deze schermen tonen al onze schermpagina, maar antwoorden niet op poort 1515 (bijvoorbeeld een pc of tablet). Een testbeeld werkt hier wel; aan/uit niet.</p>
+  <h2 class="wt-kop">Overige schermen (alleen testbeeld)</h2>
   <table class="wt-tabel">
     <thead><tr><th>Scherm</th><th>Laatste IP-adres</th><th>Status</th><th></th></tr></thead>
     <tbody>

@@ -589,3 +589,30 @@ class VoorstellingKoppelenTests(TestCase):
         self.assertEqual(t["heading"], "CATS")
         self.assertEqual(t["kicker"], "Vandaag in de PAY. Zaal:")
         self.assertEqual([r["label"] for r in t["rows"]], ["Ingang", "Zaal open", "Aanvang", "Einde pauze", "Einde"])
+
+
+class StrakBeheerTests(TestCase):
+    """Alle beheerpagina's openen zonder uitlegteksten en met een vast aantal databasevragen."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser("strak", "s@example.org", "x"))
+
+    def test_lijsten_en_formulieren(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from .models import MediaFile, RSSFeed, Screen, ScreenGroup, Sjabloon, YesplanZaal
+
+        groep = ScreenGroup.objects.create(name="Foyer")
+        zaal = YesplanZaal.objects.create(yesplan_id="z1", code="Z1", display_name="Zaal 1")
+        groep.zalen.add(zaal)
+        for i in range(6):
+            Screen.objects.create(name=f"Scherm {i}", group=groep)
+        for model in (Screen, ScreenGroup, YesplanZaal, MediaFile, Sjabloon, RSSFeed, ContentItem):
+            url = f"/beheer/signage/{model._meta.model_name}/"
+            with CaptureQueriesContext(connection) as q:
+                self.assertEqual(self.client.get(url).status_code, 200, url)
+            self.assertLess(len(q), 25, f"{url}: {len(q)} queries")
+        for model in (Screen, ScreenGroup, Sjabloon, RSSFeed, ContentItem):
+            html = self.client.get(f"/beheer/signage/{model._meta.model_name}/add/").content.decode()
+            self.assertNotIn('class="help"', html, model.__name__)
