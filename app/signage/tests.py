@@ -232,3 +232,26 @@ class MenuTests(TestCase):
         self.client.force_login(user)
         for url in ("/beheer/", "/beheer/agenda/", "/beheer/signage/screen/"):
             self.assertContains(self.client.get(url), 'action="/beheer/logout/"')
+
+
+class MDCTests(TestCase):
+    def test_pakket(self):
+        from . import mdc
+
+        # AA 11 FE 01 01 checksum (11+FE+01+01 = 0x111 -> 0x11)
+        self.assertEqual(mdc._packet(0x11, 0xFE, [0x01]), bytes([0xAA, 0x11, 0xFE, 0x01, 0x01, 0x11]))
+
+    def test_knoppen_en_actie(self):
+        user = User.objects.create_superuser("tech", "t@example.org", "x")
+        self.client.force_login(user)
+        screen = Screen.objects.create(name="Kassa", ip_address="10.0.0.9")
+        resp = self.client.get("/beheer/signage/screen/")
+        self.assertContains(resp, f"/beheer/signage/screen/{screen.pk}/bediening/herstart/")
+        with mock.patch("signage.mdc.power") as power:
+            resp = self.client.post(f"/beheer/signage/screen/{screen.pk}/bediening/uit/")
+        self.assertEqual(resp.status_code, 302)
+        power.assert_called_once_with("10.0.0.9", "uit", pin="0000", display_id=None)
+        # GET doet niets
+        with mock.patch("signage.mdc.power") as power:
+            self.client.get(f"/beheer/signage/screen/{screen.pk}/bediening/uit/")
+        power.assert_not_called()

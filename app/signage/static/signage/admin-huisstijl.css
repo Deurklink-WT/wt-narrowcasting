@@ -94,3 +94,11 @@ body.login { background: var(--wt-lavendel); }
   color: var(--link-fg); font: inherit; font-size: inherit;
 }
 .wt-logout button:hover { color: var(--link-hover-color); text-decoration: underline; }
+
+/* Bedieningsknoppen in het schermenoverzicht */
+.wt-bedien { padding: 4px 10px !important; margin: 0 4px 2px 0; font-size: 12px !important; line-height: 1.4; white-space: nowrap; }
+.wt-bedien-aan { background: #1a7f37 !important; }
+.wt-bedien-uit { background: #555 !important; }
+.wt-bedien-herstart { background: var(--wt-rood) !important; }
+.wt-bedien-verversen { background: var(--wt-paars) !important; }
+.wt-bedien-hint { color: #888; font-size: 12px; }

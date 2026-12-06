@@ -5,7 +5,8 @@ from django.contrib import admin, messages
 from django.http import HttpResponseRedirect
 from django.urls import path, reverse
 from django.utils import timezone
-from django.utils.html import format_html
+from django.utils.html import escapejs, format_html
+from django.utils.safestring import mark_safe
 
 from .models import WEEKDAY_CHOICES, ContentItem, Screen, ScreenGroup, YesplanSettings, YesplanZaal
 
@@ -88,12 +89,12 @@ class ScreenGroupAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
 
 @admin.register(Screen)
 class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
-    list_display = ["name", "group", "orientation", "agenda", "status", "last_seen", "last_ip", "player_link"]
+    list_display = ["name", "group", "orientation", "agenda", "status", "last_seen", "last_ip", "player_link", "bediening"]
     filter_horizontal = ["zalen"]
     list_filter = ["group", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
     readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent"]
-    actions = ["reload_players"]
+    actions = ["reload_players", "zet_aan", "zet_uit", "herstart"]
     fieldsets = [
         (None, {"fields": ["name", "group", "orientation", "rotation", "is_active"]}),
         (
@@ -105,7 +106,7 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
             },
         ),
         ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
-        ("Apparaat", {"fields": ["location", "model", "ip_address", "notes"]}),
+        ("Apparaat", {"fields": ["location", "model", "ip_address", "mdc_pin", "mdc_id", "notes"]}),
     ]
 
     @admin.display(description="agenda")
@@ -141,6 +142,83 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
     def get_form(self, request, obj=None, **kwargs):
         self.request = request
         return super().get_form(request, obj, **kwargs)
+
+    # ---- bediening op afstand (Samsung MDC) ----
+    BEDIENING = [("aan", "Aan"), ("uit", "Uit"), ("herstart", "Herstart"), ("verversen", "Ververs")]
+
+    @admin.display(description="bediening")
+    def bediening(self, obj):
+        if not self.request.user.has_perm("signage.change_screen"):
+            return "-"
+        buttons = []
+        for action, label in self.BEDIENING:
+            if action != "verversen" and not obj.ip_address:
+                continue
+            url = reverse("admin:signage_screen_bediening", args=[obj.pk, action])
+            confirm = (
+                f"return confirm('{label}: {escapejs(obj.name)}?')" if action in ("uit", "herstart") else "return true"
+            )
+            buttons.append(
+                format_html(
+                    '<button type="submit" class="button wt-bedien wt-bedien-{}" formaction="{}" formmethod="post" '
+                    'onclick="{}">{}</button>',
+                    action, url, confirm, label,
+                )
+            )
+        if not obj.ip_address:
+            buttons.append(format_html('<span class="wt-bedien-hint" title="{}">geen IP</span>',
+                                       "Vul een vast IP-adres in om aan/uit en herstart te gebruiken."))
+        return mark_safe("".join(str(b) for b in buttons))
+
+    def changelist_view(self, request, extra_context=None):
+        self.request = request
+        return super().changelist_view(request, extra_context)
+
+    def get_urls(self):
+        return [
+            path(
+                "<int:pk>/bediening/<str:actie>/",
+                self.admin_site.admin_view(self.bediening_view),
+                name="signage_screen_bediening",
+            )
+        ] + super().get_urls()
+
+    def bediening_view(self, request, pk, actie):
+        back = HttpResponseRedirect(reverse("admin:signage_screen_changelist"))
+        if request.method != "POST" or not request.user.has_perm("signage.change_screen"):
+            self.message_user(request, "Je hebt geen rechten om schermen te bedienen.", messages.ERROR)
+            return back
+        screen = Screen.objects.filter(pk=pk).first()
+        if screen:
+            self._bedien(request, [screen], actie)
+        return back
+
+    def _bedien(self, request, screens, actie):
+        from . import mdc
+
+        done = {"aan": "aangezet", "uit": "uitgezet", "herstart": "herstart"}
+        for screen in screens:
+            if actie == "verversen":
+                screen.request_reload()
+                self.message_user(request, f"{screen.name}: pagina wordt binnen een minuut ververst.", messages.SUCCESS)
+                continue
+            try:
+                mdc.power(screen.ip_address, actie, pin=screen.mdc_pin, display_id=screen.mdc_id)
+                self.message_user(request, f"{screen.name}: {done.get(actie, actie)}.", messages.SUCCESS)
+            except mdc.MDCError as exc:
+                self.message_user(request, f"{screen.name}: {exc}", messages.ERROR)
+
+    @admin.action(description="Aanzetten", permissions=["change"])
+    def zet_aan(self, request, queryset):
+        self._bedien(request, list(queryset), "aan")
+
+    @admin.action(description="Uitzetten", permissions=["change"])
+    def zet_uit(self, request, queryset):
+        self._bedien(request, list(queryset), "uit")
+
+    @admin.action(description="Herstarten", permissions=["change"])
+    def herstart(self, request, queryset):
+        self._bedien(request, list(queryset), "herstart")
 
     @admin.action(description="Scherm opnieuw laden (ververst binnen 1 minuut)")
     def reload_players(self, request, queryset):

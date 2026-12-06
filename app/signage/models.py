@@ -131,7 +131,18 @@ class Screen(models.Model):
     location = models.CharField("locatie", max_length=150, blank=True)
     model = models.CharField("type scherm", max_length=60, blank=True, help_text="Bijv. Samsung QB43C")
     ip_address = models.GenericIPAddressField(
-        "vast IP-adres", null=True, blank=True, help_text="Voor later: aan/uit zetten en herstarten via het netwerk (Samsung MDC, poort 1515)."
+        "vast IP-adres",
+        null=True,
+        blank=True,
+        help_text="Nodig om het scherm op afstand aan/uit te zetten en te herstarten (Samsung MDC, poort 1515).",
+    )
+    mdc_pin = models.CharField(
+        "MDC-pincode", max_length=8, default="0000", blank=True,
+        help_text="Pincode van het beveiligde MDC-protocol op het scherm. Samsung-standaard is 0000.",
+    )
+    mdc_id = models.PositiveSmallIntegerField(
+        "MDC-nummer (ID)", null=True, blank=True,
+        help_text="Leeg laten werkt bijna altijd. Alleen invullen als het scherm een vast ID heeft en je een bevestiging wilt.",
     )
     notes = models.TextField("notities", blank=True)
     is_active = models.BooleanField("actief", default=True)
