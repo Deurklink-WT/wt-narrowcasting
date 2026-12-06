@@ -98,13 +98,30 @@ body.login { background: var(--wt-lavendel); }
 /* Bedieningsknoppen in het schermenoverzicht */
 #result_list td, #result_list th { vertical-align: middle; white-space: nowrap; }
 #result_list td.action-checkbox, #result_list th.action-checkbox-column { vertical-align: middle; }
-.wt-bedien-rij { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
+.wt-bedien-rij { display: flex; flex-wrap: wrap; max-width: 260px; align-items: center; gap: 6px; }
 .wt-bedien { padding: 4px 10px !important; margin: 0 !important; font-size: 12px !important; line-height: 1.4; white-space: nowrap; }
 .wt-bedien-aan { background: #1a7f37 !important; }
 .wt-bedien-uit { background: #555 !important; }
 .wt-bedien-herstart { background: var(--wt-rood) !important; }
 .wt-bedien-verversen { background: var(--wt-paars) !important; }
 .wt-bedien-hint { color: #999; font-size: 15px; cursor: help; }
+.wt-bedien-testbeeld { background: #b8860b !important; }
+.wt-bedien-testbeeld-uit { background: #fff !important; color: #b8860b !important; border: 1px solid #b8860b !important; }
+
+/* Schermen zoeken */
+.wt-zoeken .wt-uitleg { max-width: 900px; font-size: 14px; line-height: 1.5; }
+.wt-zoek-form { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 18px 0; padding: 14px 16px;
+  background: #f6f2fb; border-radius: 8px; }
+.wt-zoek-form .button.default { padding: 8px 18px; }
+.wt-zoek-form label { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.wt-zoeken .wt-hint { color: #777; font-size: 13px; }
+.wt-zoeken .wt-ok { color: #1a7f37; font-weight: 600; margin-left: 6px; }
+.wt-zoeken .wt-kop { margin: 26px 0 10px; font-size: 17px; }
+.wt-zoeken .wt-kop small { font-weight: 400; color: #777; font-size: 13px; }
+.wt-tabel { width: 100%; border-collapse: collapse; }
+.wt-tabel th, .wt-tabel td { padding: 10px 12px; text-align: left; vertical-align: middle; border-bottom: 1px solid #eee; }
+.wt-tabel th { background: #f6f2fb; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.wt-koppel { display: flex; gap: 8px; align-items: center; }
 
 /* Kopjes van blokken altijd wit op paars (ook binnen #content) */
 #content fieldset.module h2, #content .module h2, #content .module caption,

@@ -227,7 +227,8 @@ class MenuTests(TestCase):
         user = User.objects.create_superuser("menu", "m@example.org", "x")
         self.client.force_login(user)
         for url in ("/beheer/", "/beheer/agenda/", "/beheer/signage/screen/"):
-            self.assertContains(self.client.get(url), "app-planning")
+            self.assertContains(self.client.get(url), "app-yesplan")
+            self.assertContains(self.client.get(url), 'href="/beheer/agenda/"')
 
     def test_afmelden_altijd_bereikbaar(self):
         user = User.objects.create_superuser("menu2", "m2@example.org", "x")
@@ -262,9 +263,10 @@ class MDCTests(TestCase):
         user = User.objects.create_superuser("menu3", "m3@example.org", "x")
         self.client.force_login(user)
         apps = self.client.get("/beheer/").context["app_list"]
-        self.assertEqual([a["app_label"] for a in apps], ["signage", "planning", "auth"])
-        planning = [m["object_name"] for m in apps[1]["models"]]
-        self.assertEqual(planning, ["Agenda", "OVSettings", "YesplanSettings", "YesplanZaal"])
+        self.assertEqual([a["app_label"] for a in apps], ["signage", "yesplan", "auth"])
+        self.assertEqual([m["object_name"] for m in apps[1]["models"]], ["YesplanSettings", "YesplanZaal"])
+        narrowcasting = [m["object_name"] for m in apps[0]["models"]]
+        self.assertEqual(narrowcasting, ["Agenda", "ContentItem", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"])
 
 
 class AgendaVerplaatsTests(TestCase):
@@ -358,7 +360,10 @@ class RSSTests(TestCase):
     def test_in_playlist(self):
         group = ScreenGroup.objects.create(name="Foyer")
         screen = Screen.objects.create(name="F1", group=group)
-        item = ContentItem.objects.create(title="Nieuws", kind="rss", url="https://feed.example/rss", rss_count=1)
+        from .models import RSSFeed
+
+        feed = RSSFeed.objects.create(name="NOS", url="https://feed.example/rss")
+        item = ContentItem.objects.create(title="Nieuws", kind="rss", rss_feed=feed, rss_count=1)
         item.groups.set([group])
         with mock.patch("signage.rss.requests.get", return_value=mock.Mock(status_code=200, content=RSS_VOORBEELD)):
             data = self.client.get(f"/api/player/{screen.key}/").json()
@@ -388,3 +393,53 @@ class OVTests(TestCase):
         data = ov.departures()
         self.assertEqual(data["items"], [])
         self.assertIn("sleutel", data["error"])
+
+
+class ZoekenEnTestbeeldTests(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser("zoek", "z@example.org", "x"))
+
+    def test_scan(self):
+        from . import scan
+
+        with mock.patch("signage.mdc.probe", side_effect=lambda ip: "beveiligd" if ip == "10.9.0.7" else None),                 mock.patch("signage.mdc.info", return_value={"model": "QB43C", "serie": "ABC", "id": 0}),                 mock.patch("signage.scan._hostname", return_value=""):
+            found = scan.scan("10.9.0.0/28")
+        self.assertEqual([(d["ip"], d["model"], d["mdc"]) for d in found], [("10.9.0.7", "QB43C", "beveiligd")])
+        with self.assertRaises(scan.ScanError):
+            scan.hosts("10.0.0.0/16")
+
+    def test_pagina_en_koppelen(self):
+        screen = Screen.objects.create(name="Kassa")
+        dev = [{"ip": "10.9.0.7", "mdc": "beveiligd", "hostname": "", "model": "QB43C", "serie": "", "mdc_id": 0, "info_fout": ""}]
+        with mock.patch("signage.scan.scan", return_value=dev):
+            r = self.client.post("/beheer/signage/screen/zoeken/", {"doe": "zoek", "netwerk": "10.9.0.0/28"})
+        self.assertContains(r, "QB43C")
+        self.assertContains(r, "Koppelen")
+        self.assertContains(self.client.get("/beheer/signage/screen/"), "/beheer/signage/screen/zoeken/")
+        self.client.post("/beheer/signage/screen/zoeken/", {"doe": "koppel", "ip": "10.9.0.7", "scherm": str(screen.pk)})
+        screen.refresh_from_db()
+        self.assertEqual((screen.ip_address, screen.model), ("10.9.0.7", "QB43C"))
+        self.assertContains(self.client.get("/beheer/signage/screen/zoeken/"), "Kassa")
+        r = self.client.post("/beheer/signage/screen/zoeken/", {"doe": "koppel", "ip": "10.9.0.7", "scherm": "nieuw"})
+        self.assertIn("ip_address=10.9.0.7", r["Location"])
+
+    def test_testbeeld(self):
+        screen = Screen.objects.create(name="Artiesteningang")
+        self.assertIsNone(self.client.get(f"/api/player/{screen.key}/").json()["screen"]["identify"])
+        self.client.post(f"/beheer/signage/screen/{screen.pk}/bediening/testbeeld/")
+        info = self.client.get(f"/api/player/{screen.key}/").json()["screen"]["identify"]
+        self.assertEqual(info["name"], "Artiesteningang")
+        self.assertContains(self.client.get("/beheer/signage/screen/"), "Testbeeld uit")
+        self.client.post(f"/beheer/signage/screen/{screen.pk}/bediening/testbeeld-uit/")
+        self.assertIsNone(self.client.get(f"/api/player/{screen.key}/").json()["screen"]["identify"])
+
+    def test_rss_feed_beheer(self):
+        from .models import RSSFeed
+
+        with mock.patch("signage.rss.requests.get", return_value=mock.Mock(status_code=200, content=RSS_VOORBEELD)):
+            self.client.post("/beheer/signage/rssfeed/add/", {"name": "NOS", "url": "https://feed.example/rss", "is_active": "on"})
+            feed = RSSFeed.objects.get()
+            self.assertContains(self.client.get(f"/beheer/signage/rssfeed/{feed.pk}/change/"), "Eerste")
+        with mock.patch("signage.rss.requests.get", return_value=mock.Mock(status_code=200, content=b"geen xml")):
+            r = self.client.post("/beheer/signage/rssfeed/add/", {"name": "Fout", "url": "https://kapot.example/rss"})
+        self.assertContains(r, "Deze feed werkt niet")

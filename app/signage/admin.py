@@ -1,14 +1,17 @@
 from pathlib import Path
+from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
 from django.http import HttpResponseRedirect
+from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
-from django.utils.html import escapejs, format_html
+from django.utils.html import escape, escapejs, format_html
 from django.utils.safestring import mark_safe
 
-from .models import WEEKDAY_CHOICES, ContentItem, OVSettings, Screen, ScreenGroup, YesplanSettings, YesplanZaal
+from .models import WEEKDAY_CHOICES, ContentItem, OVSettings, RSSFeed, Screen, ScreenGroup, YesplanSettings, YesplanZaal
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 VIDEO_EXT = {".mp4", ".m4v", ".webm"}
@@ -94,7 +97,7 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
     list_filter = ["group", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
     readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent"]
-    actions = ["reload_players", "zet_aan", "zet_uit", "herstart"]
+    actions = ["reload_players", "testbeeld", "zet_aan", "zet_uit", "herstart"]
     fieldsets = [
         (None, {"fields": ["name", "group", "orientation", "rotation", "is_active"]}),
         (
@@ -148,7 +151,14 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
         return super().get_form(request, obj, **kwargs)
 
     # ---- bediening op afstand (Samsung MDC) ----
-    BEDIENING = [("aan", "Aan"), ("uit", "Uit"), ("herstart", "Herstart"), ("verversen", "Ververs")]
+    BEDIENING = [("aan", "Aan"), ("uit", "Uit"), ("herstart", "Herstart"), ("verversen", "Ververs"),
+                 ("testbeeld", "Testbeeld")]
+
+    BEDIEN_UITLEG = {
+        "testbeeld": "Toont 2 minuten een testbeeld met naam en gegevens op dit scherm, zodat je het terugvindt.",
+        "testbeeld-uit": "Testbeeld nu weghalen.",
+        "verversen": "Laadt de pagina op het scherm opnieuw (binnen een halve minuut).",
+    }
 
     @admin.display(description="bediening")
     def bediening(self, obj):
@@ -156,8 +166,10 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
             return "-"
         buttons = []
         for action, label in self.BEDIENING:
-            if action != "verversen" and not obj.ip_address:
+            if action in ("aan", "uit", "herstart") and not obj.ip_address:
                 continue
+            if action == "testbeeld" and obj.identifying:
+                action, label = "testbeeld-uit", "Testbeeld uit"
             url = reverse("admin:signage_screen_bediening", args=[obj.pk, action])
             confirm = (
                 f"return confirm('{label}: {escapejs(obj.name)}?')" if action in ("uit", "herstart") else "return true"
@@ -165,8 +177,8 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
             buttons.append(
                 format_html(
                     '<button type="submit" class="button wt-bedien wt-bedien-{}" formaction="{}" formmethod="post" '
-                    'onclick="{}">{}</button>',
-                    action, url, confirm, label,
+                    'onclick="{}" title="{}">{}</button>',
+                    action, url, confirm, self.BEDIEN_UITLEG.get(action, ""), label,
                 )
             )
         if not obj.ip_address:
@@ -184,8 +196,68 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
                 "<int:pk>/bediening/<str:actie>/",
                 self.admin_site.admin_view(self.bediening_view),
                 name="signage_screen_bediening",
-            )
+            ),
+            path("zoeken/", self.admin_site.admin_view(self.zoeken_view), name="signage_screen_zoeken"),
         ] + super().get_urls()
+
+    # ---- schermen zoeken op het netwerk ----
+    def zoeken_view(self, request):
+        from . import scan
+
+        if not request.user.has_perm("signage.change_screen"):
+            raise PermissionDenied
+        subnet = request.POST.get("netwerk") or request.session.get("wt_scan_subnet") or scan.default_subnet()
+        pin = request.POST.get("pin") or "0000"
+        found = request.session.get("wt_scan_result")
+        error = ""
+        if request.method == "POST" and request.POST.get("doe") == "zoek":
+            try:
+                found = scan.scan(subnet, pin=pin)
+                request.session["wt_scan_subnet"] = subnet
+                request.session["wt_scan_result"] = found
+                request.session["wt_scan_time"] = timezone.localtime().strftime("%d-%m-%Y %H:%M")
+            except scan.ScanError as exc:
+                error = str(exc)
+        elif request.method == "POST" and request.POST.get("doe") == "koppel":
+            ip = request.POST.get("ip", "")
+            dev = next((d for d in (found or []) if d["ip"] == ip), None)
+            target = request.POST.get("scherm", "")
+            if dev and target == "nieuw":
+                params = urlencode({"ip_address": ip, "model": dev.get("model", ""), "name": dev.get("hostname", "").split(".")[0],
+                                    "mdc_pin": pin if pin != "0000" else ""})
+                return HttpResponseRedirect(reverse("admin:signage_screen_add") + "?" + params)
+            screen = Screen.objects.filter(pk=target).first() if target.isdigit() else None
+            if dev and screen:
+                screen.ip_address = ip
+                if dev.get("model") and not screen.model:
+                    screen.model = dev["model"]
+                screen.save(update_fields=["ip_address", "model"])
+                self.message_user(request, f"{ip} is gekoppeld aan {screen.name}.", messages.SUCCESS)
+            return HttpResponseRedirect(reverse("admin:signage_screen_zoeken"))
+        screens = list(Screen.objects.select_related("group"))
+        by_ip = {}
+        for sc in screens:
+            for ip in (sc.ip_address, sc.last_ip):
+                if ip:
+                    by_ip.setdefault(ip, sc)
+        rows = [dict(d, scherm=by_ip.get(d["ip"])) for d in (found or [])]
+        # Schermen die de schermpagina openen maar niet op poort 1515 antwoorden ook laten zien
+        found_ips = {d["ip"] for d in rows}
+        players = [sc for sc in screens if sc.last_ip and sc.last_ip not in found_ips]
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Schermen zoeken op het netwerk",
+            "opts": self.model._meta,
+            "netwerk": subnet,
+            "pin": pin,
+            "rows": rows,
+            "players": players,
+            "screens": screens,
+            "gezocht": found is not None,
+            "scan_time": request.session.get("wt_scan_time", ""),
+            "error": error,
+        }
+        return TemplateResponse(request, "admin/signage/screen/zoeken.html", context)
 
     def bediening_view(self, request, pk, actie):
         back = HttpResponseRedirect(reverse("admin:signage_screen_changelist"))
@@ -202,6 +274,17 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
 
         done = {"aan": "aangezet", "uit": "uitgezet", "herstart": "herstart"}
         for screen in screens:
+            if actie in ("testbeeld", "testbeeld-uit"):
+                screen.identify(actie == "testbeeld")
+                if actie == "testbeeld-uit":
+                    self.message_user(request, f"{screen.name}: testbeeld wordt weggehaald.", messages.SUCCESS)
+                elif screen.is_online:
+                    self.message_user(request, f"{screen.name}: testbeeld verschijnt binnen 20 seconden, 2 minuten lang.",
+                                      messages.SUCCESS)
+                else:
+                    self.message_user(request, f"{screen.name}: testbeeld staat klaar, maar dit scherm is nu niet "
+                                      "verbonden. Het verschijnt zodra het scherm de schermpagina opent.", messages.WARNING)
+                continue
             if actie == "verversen":
                 screen.request_reload()
                 self.message_user(request, f"{screen.name}: pagina wordt binnen een minuut ververst.", messages.SUCCESS)
@@ -223,6 +306,10 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
     @admin.action(description="Herstarten", permissions=["change"])
     def herstart(self, request, queryset):
         self._bedien(request, list(queryset), "herstart")
+
+    @admin.action(description="Testbeeld tonen (2 minuten)", permissions=["change"])
+    def testbeeld(self, request, queryset):
+        self._bedien(request, list(queryset), "testbeeld")
 
     @admin.action(description="Scherm opnieuw laden (ververst binnen 1 minuut)")
     def reload_players(self, request, queryset):
@@ -277,15 +364,8 @@ class ContentItemForm(forms.ModelForm):
         if kind == ContentItem.KIND_WEBPAGE and not data.get("url"):
             self.add_error("url", "Vul het webadres in.")
         if kind == ContentItem.KIND_RSS:
-            if not data.get("url"):
-                self.add_error("url", "Vul het adres van de RSS-feed in.")
-            else:
-                from . import rss
-
-                try:
-                    rss.fetch(data["url"])
-                except rss.RSSError as exc:
-                    self.add_error("url", f"Deze feed werkt niet: {exc}")
+            if not data.get("rss_feed"):
+                self.add_error("rss_feed", "Kies een RSS-feed. Staat hij er niet bij? Voeg hem toe met het plusje.")
             count = data.get("rss_count") or 0
             if not 1 <= count <= 10:
                 self.add_error("rss_count", "Kies 1 tot 10 berichten.")
@@ -310,7 +390,7 @@ class ContentItemAdmin(admin.ModelAdmin):
     actions = ["duplicate"]
     fieldsets = [
         (None, {"fields": ["title", "kind", "is_active", "preview_links"]}),
-        ("Inhoud", {"fields": ["file", "url", "rss_count", "duration", "orientation"]}),
+        ("Inhoud", {"fields": ["file", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
         (
             "Sjabloon en kop (bij huisstijl-sjabloon; bij RSS alleen de kop)",
             {"fields": ["kicker", "heading", "subheading", "info_rows"], "classes": ["collapse"]},
@@ -517,46 +597,105 @@ class OVSettingsAdmin(admin.ModelAdmin):
         cache.delete(f"ov-{obj.station_code}")
 
 
+class RSSFeedForm(forms.ModelForm):
+    class Meta:
+        model = RSSFeed
+        fields = "__all__"
+
+    def clean_url(self):
+        from . import rss
+
+        url = self.cleaned_data["url"]
+        try:
+            rss.fetch(url)
+        except rss.RSSError as exc:
+            raise forms.ValidationError(f"Deze feed werkt niet: {exc}") from exc
+        return url
+
+
+@admin.register(RSSFeed)
+class RSSFeedAdmin(admin.ModelAdmin):
+    form = RSSFeedForm
+    list_display = ["name", "url_kort", "gebruikt", "is_active"]
+    list_editable = ["is_active"]
+    search_fields = ["name", "url"]
+    fields = ["name", "url", "is_active", "notes", "laatste_berichten"]
+    readonly_fields = ["laatste_berichten"]
+
+    @admin.display(description="adres", ordering="url")
+    def url_kort(self, obj):
+        return format_html('<a href="{0}" target="_blank" rel="noopener">{1}</a>', obj.url,
+                           obj.url if len(obj.url) < 60 else obj.url[:57] + "…")
+
+    @admin.display(description="gebruikt in")
+    def gebruikt(self, obj):
+        n = obj.items.count()
+        if not n:
+            return "–"
+        url = reverse("admin:signage_contentitem_changelist") + f"?rss_feed={obj.pk}"
+        return format_html('<a href="{}">{} {}</a>', url, n, "inhoud" if n == 1 else "inhouden")
+
+    @admin.display(description="laatste berichten")
+    def laatste_berichten(self, obj):
+        from . import rss
+
+        if not obj.pk:
+            return "Verschijnt na opslaan."
+        data = rss.feed(obj.url, 5)
+        if data.get("error"):
+            return format_html('<b style="color:#c62828">{}</b>', data["error"])
+        items = "".join(str(format_html("<li>{}</li>", i["title"])) for i in data["items"])
+        return mark_safe(f'<b>{escape(data.get("feed_title", ""))}</b><ul style="margin:6px 0 0 18px">{items}</ul>')
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        from django.core.cache import cache
+
+        cache.delete("rss-" + obj.url)
+
+    def delete_model(self, request, obj):
+        if obj.items.exists():
+            self.message_user(request, "Deze feed wordt nog gebruikt bij inhoud en kan niet weg.", messages.ERROR)
+            return
+        super().delete_model(request, obj)
+
+
 # ---- Agenda als eerste onderdeel in het menu links en op de startpagina ----
 _standaard_app_list = admin.site.get_app_list
+
+
+def _link(name, url):
+    return {"name": name, "object_name": name.title().replace(" ", ""), "perms": {"view": True},
+            "admin_url": url, "add_url": None, "view_only": True}
+
+
+# Volgorde binnen het blok Narrowcasting
+NARROWCASTING_VOLGORDE = ["Agenda", "ContentItem", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"]
 
 
 def _app_list_met_agenda(request, app_label=None):
     apps = _standaard_app_list(request, app_label)
     if app_label is None and request.user.is_active and request.user.is_staff:
-        url = reverse("agenda")
-        # Yesplan-instellingen en -zalen horen bij de planning.
         yesplan_models = []
         for app in apps:
             if app["app_label"] == "signage":
-                yesplan_models = [
-                    m for m in app["models"] if m["object_name"] in ("YesplanSettings", "YesplanZaal", "OVSettings")
-                ]
-                app["models"] = [m for m in app["models"] if m not in yesplan_models]
+                yesplan_models = [m for m in app["models"] if m["object_name"] in ("YesplanSettings", "YesplanZaal")]
+                extra = [_link("Agenda", reverse("agenda"))]  # Schermen zoeken zit als knop op de Schermen-pagina
+                models = [m for m in app["models"] if m not in yesplan_models] + extra
+                orde = {n: i for i, n in enumerate(NARROWCASTING_VOLGORDE)}
+                app["models"] = sorted(models, key=lambda m: orde.get(m["object_name"], 99))
         apps = [a for a in apps if a["models"]]
-        planning = (
-            {
-                "name": "Planning",
-                "app_label": "planning",
-                "app_url": url,
-                "has_module_perms": True,
-                "models": [
-                    {
-                        "name": "Agenda",
-                        "object_name": "Agenda",
-                        "perms": {"view": True},
-                        "admin_url": url,
-                        "add_url": None,
-                        "view_only": True,
-                    }
-                ]
-                + yesplan_models,
-            }
-        )
-        # Volgorde in het menu: Narrowcasting, Planning, daarna de rest (gebruikers en groepen).
+        yesplan = {
+            "name": "Yesplan",
+            "app_label": "yesplan",
+            "app_url": yesplan_models[0]["admin_url"] if yesplan_models else reverse("agenda"),
+            "has_module_perms": True,
+            "models": yesplan_models,
+        }
+        # Volgorde in het menu: Narrowcasting, Yesplan, daarna de rest (gebruikers en groepen).
         eerst = [a for a in apps if a["app_label"] == "signage"]
         rest = [a for a in apps if a["app_label"] != "signage"]
-        apps = eerst + [planning] + rest
+        apps = eerst + ([yesplan] if yesplan_models else []) + rest
     return apps
 
 

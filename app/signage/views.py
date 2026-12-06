@@ -46,8 +46,9 @@ def serialize_item(item, request):
         "time_to": item.time_to.strftime("%H:%M") if item.time_to else None,
         "modified": item.modified.isoformat(),
     }
-    if item.kind == ContentItem.KIND_RSS and item.url:
-        feed = rss.feed(item.url, min(max(item.rss_count, 1), 10))
+    feed_url = item.rss_feed.url if item.rss_feed_id else item.url
+    if item.kind == ContentItem.KIND_RSS and feed_url:
+        feed = rss.feed(feed_url, min(max(item.rss_count, 1), 10))
         data["rss"] = {
             "title": item.heading or feed.get("feed_title") or "Nieuws",
             "source": feed.get("feed_title", ""),
@@ -92,6 +93,22 @@ def _screen_payload(screen):
         "orientation": screen.orientation,
         "rotation": screen.rotation,
         "reload_token": screen.reload_token,
+        "identify": _identify_payload(screen),
+    }
+
+
+def _identify_payload(screen):
+    if not screen.identifying:
+        return None
+    return {
+        "until": timezone.localtime(screen.identify_until).isoformat(),
+        "name": screen.name,
+        "key": screen.key,
+        "group": screen.group.name if screen.group_id else "",
+        "location": screen.location,
+        "orientation": "staand" if screen.orientation == "portrait" else "liggend",
+        "ip": screen.ip_address or "",
+        "model": screen.model,
     }
 
 

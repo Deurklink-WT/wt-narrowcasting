@@ -151,3 +151,38 @@ html, body {
 #stage.landscape .tr-row { padding: 10px 0; grid-template-columns: 170px 1fr 110px 220px; }
 #stage.landscape .tr-tijd { font-size: 44px; }
 #stage.landscape .tr-naar b { font-size: 38px; }
+
+/* ---------- Testbeeld (scherm terugvinden) ---------- */
+#identify {
+  position: absolute; inset: 0; left: 0; top: 0; right: 0; bottom: 0; z-index: 50;
+  background: #1d0b2e; color: #fff; font-family: 'Source Sans 3', 'Source Sans Pro', Arial, sans-serif;
+  border: 14px solid #ffd400; box-sizing: border-box; overflow: hidden;
+}
+#identify .id-bars { position: absolute; left: 0; right: 0; top: 0; height: 90px; display: flex; }
+#identify .id-bars i { flex: 1; }
+#identify .id-bars i:nth-child(1) { background: #fff; }
+#identify .id-bars i:nth-child(2) { background: #ffd400; }
+#identify .id-bars i:nth-child(3) { background: #00c8d7; }
+#identify .id-bars i:nth-child(4) { background: #18b24b; }
+#identify .id-bars i:nth-child(5) { background: #d42fd4; }
+#identify .id-bars i:nth-child(6) { background: #e2231a; }
+#identify .id-bars i:nth-child(7) { background: #1f3fd1; }
+#identify .id-corner { position: absolute; width: 90px; height: 90px; border: 10px solid #fff; }
+#identify .id-corner.tl { left: 20px; top: 110px; border-right: 0; border-bottom: 0; }
+#identify .id-corner.tr { right: 20px; top: 110px; border-left: 0; border-bottom: 0; }
+#identify .id-corner.bl { left: 20px; bottom: 20px; border-right: 0; border-top: 0; }
+#identify .id-corner.br { right: 20px; bottom: 20px; border-left: 0; border-top: 0; }
+#identify .id-box {
+  position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%);
+  width: 86%; text-align: center;
+}
+#identify .id-label { font-size: 44px; letter-spacing: 14px; color: #ffd400; font-weight: 700; }
+#identify .id-name { font-size: 130px; font-weight: 800; line-height: 1.05; margin: 20px 0 50px; word-wrap: break-word; }
+#identify table { margin: 0 auto; border-collapse: collapse; font-size: 42px; text-align: left; }
+#identify th { color: #c9b3e6; font-weight: 400; padding: 8px 40px 8px 0; white-space: nowrap; }
+#identify td { font-weight: 700; padding: 8px 0; }
+#identify .id-left { margin-top: 50px; font-size: 32px; color: #c9b3e6; }
+#identify .id-arrow { position: absolute; top: 105px; left: 0; right: 0; text-align: center; font-size: 34px; color: #fff; opacity: .8; }
+#stage.landscape #identify .id-name { font-size: 100px; margin: 10px 0 30px; }
+#stage.landscape #identify table { font-size: 34px; }
+#stage.landscape #identify .id-left { margin-top: 24px; }

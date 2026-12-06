@@ -9,7 +9,8 @@
     var kind = sel.value;
     var show = {
       file: kind === 'image' || kind === 'video' || kind === 'template',
-      url: kind === 'webpage' || kind === 'rss',
+      url: kind === 'webpage',
+      rss_feed: kind === 'rss',
       rss_count: kind === 'rss' || kind === 'ov'
     };
     Object.keys(show).forEach(function (k) { var r = row(k); if (r) { r.style.display = show[k] ? '' : 'none'; } });

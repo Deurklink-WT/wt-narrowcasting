@@ -155,6 +155,7 @@ class Screen(models.Model):
     last_ip = models.GenericIPAddressField("laatste IP-adres", null=True, blank=True, editable=False)
     last_user_agent = models.CharField("webbrowser van het scherm", max_length=300, blank=True, editable=False)
     reload_token = models.CharField(max_length=16, default=_new_key, editable=False)
+    identify_until = models.DateTimeField("testbeeld tot", null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "scherm"
@@ -188,9 +189,36 @@ class Screen(models.Model):
             return list(self.group.zalen.all())
         return []
 
+    IDENTIFY_SECONDS = 120
+
+    @property
+    def identifying(self):
+        return bool(self.identify_until and self.identify_until > timezone.now())
+
+    def identify(self, on=True):
+        """Testbeeld met naam en gegevens tonen, zodat je het scherm in het gebouw terugvindt."""
+        self.identify_until = timezone.now() + timedelta(seconds=self.IDENTIFY_SECONDS) if on else None
+        self.save(update_fields=["identify_until"])
+
     def request_reload(self):
         self.reload_token = _new_key()
         self.save(update_fields=["reload_token"])
+
+
+class RSSFeed(models.Model):
+    name = models.CharField("naam", max_length=100, help_text="Bijv. 'NOS Algemeen' of 'Tubantia Enschede'.")
+    url = models.URLField("adres van de feed", max_length=500, unique=True,
+                          help_text="Bijv. https://feeds.nos.nl/nosnieuwsalgemeen")
+    is_active = models.BooleanField("actief", default=True)
+    notes = models.TextField("notities", blank=True)
+
+    class Meta:
+        verbose_name = "RSS-feed"
+        verbose_name_plural = "RSS-feeds"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
 
 
 class ContentItem(models.Model):
@@ -223,7 +251,11 @@ class ContentItem(models.Model):
     )
     url = models.URLField(
         "webadres", blank=True, max_length=500,
-        help_text="Bij Webpagina: de pagina. Bij RSS: het adres van de feed, bijv. https://feeds.nos.nl/nosnieuwsalgemeen",
+        help_text="Het adres van de webpagina, bijv. https://www.wilminktheater.nl",
+    )
+    rss_feed = models.ForeignKey(
+        RSSFeed, verbose_name="RSS-feed", null=True, blank=True, on_delete=models.PROTECT, related_name="items",
+        help_text="Bij RSS: kies een feed. Nieuwe feeds voeg je toe bij Narrowcasting › RSS-feeds.",
     )
     rss_count = models.PositiveSmallIntegerField(
         "aantal regels", default=5,

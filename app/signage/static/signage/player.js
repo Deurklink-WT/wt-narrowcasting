@@ -1,7 +1,7 @@
 /* Narrowcasting WT – player
  *
  * Draait in de browser van het scherm (Samsung URL Launcher of een gewone browser).
- * - Haalt elke minuut de playlist op en bewaart die lokaal, zodat het scherm
+ * - Haalt elke 20 seconden de playlist op en bewaart die lokaal, zodat het scherm
  *   doorspeelt als de server even weg is.
  * - Controleert zelf de planning (datum, dagen, tijdvak), ook als hij offline is.
  * - Herlaadt zichzelf als er een nieuwe player-versie is of als beheer daarom vraagt.
@@ -11,7 +11,7 @@
 
   var cfg = JSON.parse(document.getElementById('player-config').textContent);
   var STORE = 'wtnc:' + (cfg.screen.key || 'voorbeeld') + ':';
-  var POLL_MS = 60 * 1000;
+  var POLL_MS = 20 * 1000;
   var OVERVIEW_POLL_MS = 2 * 60 * 1000;
   var OFFLINE_WARN_MS = 5 * 60 * 1000;
   var OVERVIEW_PAGE_SECONDS = 12;
@@ -477,6 +477,57 @@
     offlineDot.className = (Date.now() - state.lastOk > OFFLINE_WARN_MS) ? 'show' : '';
   }
 
+  /* ---------- testbeeld (scherm terugvinden) ---------- */
+
+  var identifyEl = null, identifyTimer = null;
+
+  function esc(t) {
+    return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  function showIdentify(info) {
+    var active = info && Date.parse(info.until) > nowMs();
+    if (!active) {
+      if (identifyEl) { identifyEl.parentNode.removeChild(identifyEl); identifyEl = null; }
+      if (identifyTimer) { clearInterval(identifyTimer); identifyTimer = null; }
+      return;
+    }
+    if (!identifyEl) {
+      identifyEl = document.createElement('div');
+      identifyEl.id = 'identify';
+      stage.appendChild(identifyEl);
+    }
+    var rows = [
+      ['Webadres', '/player/' + info.key + '/'],
+      ['Schermgroep', info.group || '–'],
+      ['Locatie', info.location || '–'],
+      ['Stand', info.orientation],
+      ['IP-adres', info.ip || '–'],
+      ['Type', info.model || '–'],
+      ['Browserbeeld', window.innerWidth + ' × ' + window.innerHeight + ' px' +
+        (window.devicePixelRatio && window.devicePixelRatio !== 1 ? ' (×' + window.devicePixelRatio + ')' : '')]
+    ];
+    var html = '<div class="id-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
+      '<div class="id-corner tl"></div><div class="id-corner tr"></div><div class="id-corner bl"></div><div class="id-corner br"></div>' +
+      '<div class="id-box"><div class="id-label">TESTBEELD</div><div class="id-name">' + esc(info.name) + '</div><table>';
+    for (var i = 0; i < rows.length; i++) {
+      html += '<tr><th>' + esc(rows[i][0]) + '</th><td>' + esc(rows[i][1]) + '</td></tr>';
+    }
+    html += '</table><div class="id-left"></div></div><div class="id-arrow">▲ boven</div>';
+    identifyEl.innerHTML = html;
+    var left = identifyEl.querySelector('.id-left');
+    function tick() {
+      var sec = Math.round((Date.parse(info.until) - nowMs()) / 1000);
+      if (sec <= 0) { return showIdentify(null); }
+      left.textContent = 'Verdwijnt vanzelf over ' + sec + ' s';
+    }
+    if (identifyTimer) { clearInterval(identifyTimer); }
+    identifyTimer = setInterval(tick, 1000);
+    tick();
+  }
+
   function refreshPlaylist(first) {
     getJSON(cfg.api, function (data) {
       markOnline(true);
@@ -487,6 +538,7 @@
       setServerTime(data.server_time);
       var oldOrientation = state.screen.orientation + '/' + state.screen.rotation;
       state.screen = data.screen || state.screen;
+      showIdentify(state.screen.identify);
       state.playlist = data;
       save('playlist', data);
       if (oldOrientation !== state.screen.orientation + '/' + state.screen.rotation) { layout(); }
@@ -500,6 +552,7 @@
   /* ---------- start ---------- */
 
   layout();
+  showIdentify(cfg.screen.identify);
   refreshPlaylist(true);
   setInterval(refreshPlaylist, POLL_MS);
   setInterval(refreshOverview, OVERVIEW_POLL_MS);

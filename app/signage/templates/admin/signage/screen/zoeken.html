@@ -1,0 +1,84 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+<a href="{% url 'admin:index' %}">Start</a> › <a href="{% url 'admin:signage_screen_changelist' %}">Schermen</a> › Zoeken op het netwerk
+</div>
+{% endblock %}
+{% block content %}
+<div id="content-main" class="wt-zoeken">
+  <p class="wt-uitleg">De server zoekt in het netwerk naar Samsung-schermen: apparaten waarop poort 1515 (MDC, de afstandsbediening via het netwerk) openstaat.
+  Gevonden schermen koppel je aan een scherm in de lijst. Daarna kun je ze aan- en uitzetten en een <b>testbeeld</b> geven om ze in het gebouw terug te vinden.</p>
+
+  <form method="post" class="wt-zoek-form">{% csrf_token %}
+    <input type="hidden" name="doe" value="zoek">
+    <label>Netwerk <input type="text" name="netwerk" value="{{ netwerk }}" size="18"></label>
+    <label>MDC-pincode <input type="text" name="pin" value="{{ pin }}" size="6"></label>
+    <button type="submit" class="button default" onclick="this.textContent='Bezig met zoeken…';">Zoeken</button>
+    <span class="wt-hint">Duurt ongeveer 5 tot 15 seconden.</span>
+  </form>
+  {% if error %}<ul class="messagelist"><li class="error">{{ error }}</li></ul>{% endif %}
+
+  {% if gezocht %}
+  <h2 class="wt-kop">Gevonden op poort 1515{% if scan_time %} <small>(gezocht {{ scan_time }})</small>{% endif %}</h2>
+  {% if rows %}
+  <table class="wt-tabel">
+    <thead><tr><th>IP-adres</th><th>Naam in netwerk</th><th>Type / serienummer</th><th>MDC</th><th>Scherm in beheer</th><th></th></tr></thead>
+    <tbody>
+    {% for d in rows %}
+    <tr>
+      <td><code>{{ d.ip }}</code></td>
+      <td>{{ d.hostname|default:"–" }}</td>
+      <td>{% if d.model %}<b>{{ d.model }}</b>{% if d.serie %}<br><small>{{ d.serie }}</small>{% endif %}{% else %}<span class="wt-hint" title="{{ d.info_fout }}">onbekend</span>{% endif %}</td>
+      <td>{{ d.mdc }}{% if d.mdc_id is not None %} · ID {{ d.mdc_id }}{% endif %}</td>
+      <td>
+        {% if d.scherm %}
+          <a href="{% url 'admin:signage_screen_change' d.scherm.pk %}"><b>{{ d.scherm.name }}</b></a>
+          {% if d.scherm.is_online %}<span class="wt-ok">● verbonden</span>{% else %}<span class="wt-hint">schermpagina niet open</span>{% endif %}
+        {% else %}
+          <form method="post" class="wt-koppel">{% csrf_token %}
+            <input type="hidden" name="doe" value="koppel"><input type="hidden" name="ip" value="{{ d.ip }}"><input type="hidden" name="pin" value="{{ pin }}">
+            <select name="scherm">
+              <option value="nieuw">+ nieuw scherm aanmaken</option>
+              {% for sc in screens %}<option value="{{ sc.pk }}">{{ sc.name }}{% if sc.ip_address %} ({{ sc.ip_address }}){% endif %}</option>{% endfor %}
+            </select>
+            <button type="submit" class="button">Koppelen</button>
+          </form>
+        {% endif %}
+      </td>
+      <td>
+        {% if d.scherm %}
+        <form method="post" class="wt-bedien-rij">{% csrf_token %}
+          <button type="submit" class="button wt-bedien wt-bedien-testbeeld" formaction="{% url 'admin:signage_screen_bediening' d.scherm.pk 'testbeeld' %}">Testbeeld</button>
+          <button type="submit" class="button wt-bedien wt-bedien-aan" formaction="{% url 'admin:signage_screen_bediening' d.scherm.pk 'aan' %}">Aan</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Geen schermen gevonden in <code>{{ netwerk }}</code>. Controleer of het scherm aan staat (of 'netwerk stand-by' aan heeft), in dit netwerk zit en MDC via het netwerk aan staat
+  (Samsung: Menu › Systeem › Afstandsbediening / MDC-verbinding: <i>RS232C MDC</i> → <i>Netwerk</i>).</p>
+  {% endif %}
+  {% endif %}
+
+  {% if players %}
+  <h2 class="wt-kop">Schermen die de schermpagina openen</h2>
+  <p class="wt-hint">Deze schermen tonen al onze schermpagina, maar antwoorden niet op poort 1515 (bijvoorbeeld een pc of tablet). Een testbeeld werkt hier wel; aan/uit niet.</p>
+  <table class="wt-tabel">
+    <thead><tr><th>Scherm</th><th>Laatste IP-adres</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for sc in players %}
+    <tr>
+      <td><a href="{% url 'admin:signage_screen_change' sc.pk %}"><b>{{ sc.name }}</b></a></td>
+      <td><code>{{ sc.last_ip }}</code></td>
+      <td>{% if sc.is_online %}<span class="wt-ok">● verbonden</span>{% else %}<span class="wt-hint">geen verbinding</span>{% endif %}</td>
+      <td><form method="post">{% csrf_token %}<button type="submit" class="button wt-bedien wt-bedien-testbeeld" formaction="{% url 'admin:signage_screen_bediening' sc.pk 'testbeeld' %}">Testbeeld</button></form></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endblock %}

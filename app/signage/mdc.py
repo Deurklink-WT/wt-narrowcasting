@@ -99,3 +99,61 @@ def power(ip, action, pin="0000", display_id=None):
         raise MDCError(f"Versturen naar {ip} mislukt: {exc}") from exc
     finally:
         conn.close()
+
+
+CMD_SERIAL = 0x0B
+CMD_MODEL_NAME = 0x8A
+
+
+def probe(ip, timeout=0.6):
+    """Snelle check: luistert er iets op MDC-poort 1515? Geeft None, 'beveiligd' of 'open' terug."""
+    try:
+        sock = socket.create_connection((ip, PORT), timeout=timeout)
+    except OSError:
+        return None
+    try:
+        sock.settimeout(1.0)
+        try:
+            hello = sock.recv(15)
+        except socket.timeout:
+            hello = b""
+        return "beveiligd" if hello == b"MDCSTART<<TLS>>" else "open"
+    finally:
+        sock.close()
+
+
+def _query(conn, cmd, display_id):
+    conn.sendall(_packet(cmd, display_id, []))
+    data = b""
+    conn.settimeout(1.5)
+    while len(data) < 4 or len(data) < 4 + data[3] + 1:
+        chunk = conn.recv(128)
+        if not chunk:
+            break
+        data += chunk
+    if len(data) < 7 or data[0] != 0xAA or data[4] != ord("A"):
+        raise MDCError("geen antwoord")
+    return data[6 : 4 + data[3]].split(b"\0")[0].decode("ascii", "replace").strip()
+
+
+def info(ip, pin="0000"):
+    """Model en serienummer opvragen (best effort). Probeert ID 0 en 1."""
+    result = {}
+    for display_id in (0, 1):
+        try:
+            conn = _connect(ip, pin)
+        except MDCError as exc:
+            return {"fout": str(exc)}
+        try:
+            result["model"] = _query(conn, CMD_MODEL_NAME, display_id)
+            try:
+                result["serie"] = _query(conn, CMD_SERIAL, display_id)
+            except (MDCError, OSError):
+                pass
+            result["id"] = display_id
+            return result
+        except (MDCError, OSError):
+            continue
+        finally:
+            conn.close()
+    return {"fout": "Scherm antwoordt niet op MDC-vragen (ander ID?)."}

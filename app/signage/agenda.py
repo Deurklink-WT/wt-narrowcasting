@@ -20,12 +20,9 @@ from .admin import allowed_groups, can_manage_all
 from .models import ContentItem, Screen, ScreenGroup, YesplanZaal
 
 MAX_DAYS = 45
-LANG_UUR = 6  # Yesplan-blokken van zoveel uur of langer gaan naar de balk 'hele dag'
 
 
-def _hours(start, end):
-    s, e = parse_datetime(start or ""), parse_datetime(end or "")
-    return (e - s).total_seconds() / 3600 if s and e else 0
+
 KIND_COLORS = {
     ContentItem.KIND_IMAGE: "#e32219",
     ContentItem.KIND_VIDEO: "#be1c15",
@@ -101,8 +98,9 @@ def _occurrences(item, first, last):
         elif end and end.date() == this and end.time() != time(23, 59):
             s, e = datetime.combine(this, time(0, 0), tzinfo=tz), end
         else:
-            yield {"start": this.isoformat(), "allDay": True}
-            continue
+            # Hele dag actief: gewoon als blok in de tijdlijn (er is geen 'hele dag'-balk).
+            s = datetime.combine(this, time(0, 0), tzinfo=tz)
+            e = datetime.combine(this, time(23, 59), tzinfo=tz)
         if start:
             s = max(s, start)
         if end:
@@ -168,15 +166,13 @@ def agenda_data(request):
             if end and end <= start:
                 end = None
             title = e.get("name") or "(zonder naam)"
-            # Lange blokken (opbouw, lesdagen, blokkades) in de balk 'hele dag', zodat de voorstellingen leesbaar blijven.
-            lang = _hours(start, end) >= LANG_UUR
             events.append(
                 {
                     "id": f"y{i}",
-                    "title": f"{e.get('start_text', '')}–{e.get('end_text', '')} {title}" if lang else title,
-                    "start": e["day"] if lang else start,
-                    "end": None if lang else end,
-                    "allDay": lang,
+                    "title": title,
+                    "start": start,
+                    "end": end,
+                    "allDay": False,
                     "classNames": ["ev-yesplan"],
                     "extendedProps": {
                         "bron": "yesplan",

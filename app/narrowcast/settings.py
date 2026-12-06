@@ -123,3 +123,6 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "INFO"},
 }
+
+# Netwerk dat "Schermen zoeken" standaard doorzoekt
+SCAN_SUBNET = os.environ.get("SCAN_SUBNET", "10.0.1.0/24")
