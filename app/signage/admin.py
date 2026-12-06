@@ -97,7 +97,7 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
     list_filter = ["group", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
     readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent"]
-    actions = ["reload_players", "testbeeld", "zet_aan", "zet_uit", "herstart"]
+    actions = ["reload_players", "testbeeld", "testbeeld_uit", "zet_aan", "zet_uit", "herstart"]
     fieldsets = [
         (None, {"fields": ["name", "group", "orientation", "rotation", "is_active"]}),
         (
@@ -155,7 +155,7 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
                  ("testbeeld", "Testbeeld")]
 
     BEDIEN_UITLEG = {
-        "testbeeld": "Toont 2 minuten een testbeeld met naam en gegevens op dit scherm, zodat je het terugvindt.",
+        "testbeeld": "Toont een testbeeld met naam en gegevens op dit scherm, zodat je het terugvindt. Blijft staan tot je op Testbeeld uit klikt (uiterlijk 12 uur).",
         "testbeeld-uit": "Testbeeld nu weghalen.",
         "verversen": "Laadt de pagina op het scherm opnieuw (binnen een halve minuut).",
     }
@@ -279,7 +279,7 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
                 if actie == "testbeeld-uit":
                     self.message_user(request, f"{screen.name}: testbeeld wordt weggehaald.", messages.SUCCESS)
                 elif screen.is_online:
-                    self.message_user(request, f"{screen.name}: testbeeld verschijnt binnen 20 seconden, 2 minuten lang.",
+                    self.message_user(request, f"{screen.name}: testbeeld verschijnt binnen 20 seconden en blijft staan tot je op Testbeeld uit klikt (uiterlijk 12 uur).",
                                       messages.SUCCESS)
                 else:
                     self.message_user(request, f"{screen.name}: testbeeld staat klaar, maar dit scherm is nu niet "
@@ -307,9 +307,13 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
     def herstart(self, request, queryset):
         self._bedien(request, list(queryset), "herstart")
 
-    @admin.action(description="Testbeeld tonen (2 minuten)", permissions=["change"])
+    @admin.action(description="Testbeeld tonen", permissions=["change"])
     def testbeeld(self, request, queryset):
         self._bedien(request, list(queryset), "testbeeld")
+
+    @admin.action(description="Testbeeld uitzetten", permissions=["change"])
+    def testbeeld_uit(self, request, queryset):
+        self._bedien(request, list(queryset), "testbeeld-uit")
 
     @admin.action(description="Scherm opnieuw laden (ververst binnen 1 minuut)")
     def reload_players(self, request, queryset):

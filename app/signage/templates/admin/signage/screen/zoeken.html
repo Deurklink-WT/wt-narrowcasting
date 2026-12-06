@@ -48,7 +48,7 @@
       <td>
         {% if d.scherm %}
         <form method="post" class="wt-bedien-rij">{% csrf_token %}
-          <button type="submit" class="button wt-bedien wt-bedien-testbeeld" formaction="{% url 'admin:signage_screen_bediening' d.scherm.pk 'testbeeld' %}">Testbeeld</button>
+          {% if d.scherm.identifying %}<button type="submit" class="button wt-bedien wt-bedien-testbeeld-uit" formaction="{% url 'admin:signage_screen_bediening' d.scherm.pk 'testbeeld-uit' %}">Testbeeld uit</button>{% else %}<button type="submit" class="button wt-bedien wt-bedien-testbeeld" formaction="{% url 'admin:signage_screen_bediening' d.scherm.pk 'testbeeld' %}">Testbeeld</button>{% endif %}
           <button type="submit" class="button wt-bedien wt-bedien-aan" formaction="{% url 'admin:signage_screen_bediening' d.scherm.pk 'aan' %}">Aan</button>
         </form>
         {% endif %}
@@ -74,7 +74,7 @@
       <td><a href="{% url 'admin:signage_screen_change' sc.pk %}"><b>{{ sc.name }}</b></a></td>
       <td><code>{{ sc.last_ip }}</code></td>
       <td>{% if sc.is_online %}<span class="wt-ok">● verbonden</span>{% else %}<span class="wt-hint">geen verbinding</span>{% endif %}</td>
-      <td><form method="post">{% csrf_token %}<button type="submit" class="button wt-bedien wt-bedien-testbeeld" formaction="{% url 'admin:signage_screen_bediening' sc.pk 'testbeeld' %}">Testbeeld</button></form></td>
+      <td><form method="post">{% csrf_token %}{% if sc.identifying %}<button type="submit" class="button wt-bedien wt-bedien-testbeeld-uit" formaction="{% url 'admin:signage_screen_bediening' sc.pk 'testbeeld-uit' %}">Testbeeld uit</button>{% else %}<button type="submit" class="button wt-bedien wt-bedien-testbeeld" formaction="{% url 'admin:signage_screen_bediening' sc.pk 'testbeeld' %}">Testbeeld</button>{% endif %}</form></td>
     </tr>
     {% endfor %}
     </tbody>

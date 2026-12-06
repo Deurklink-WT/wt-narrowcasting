@@ -189,7 +189,7 @@ class Screen(models.Model):
             return list(self.group.zalen.all())
         return []
 
-    IDENTIFY_SECONDS = 120
+    IDENTIFY_SECONDS = 12 * 3600  # blijft staan tot "Testbeeld uit", uiterlijk 12 uur
 
     @property
     def identifying(self):

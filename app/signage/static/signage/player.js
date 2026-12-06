@@ -521,7 +521,8 @@
     function tick() {
       var sec = Math.round((Date.parse(info.until) - nowMs()) / 1000);
       if (sec <= 0) { return showIdentify(null); }
-      left.textContent = 'Verdwijnt vanzelf over ' + sec + ' s';
+      left.textContent = sec > 600 ? 'Uitzetten in het beheer: Schermen › Testbeeld uit'
+        : 'Verdwijnt vanzelf over ' + Math.ceil(sec / 60) + ' min';
     }
     if (identifyTimer) { clearInterval(identifyTimer); }
     identifyTimer = setInterval(tick, 1000);
