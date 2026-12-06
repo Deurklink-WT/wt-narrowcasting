@@ -96,9 +96,12 @@ body.login { background: var(--wt-lavendel); }
 .wt-logout button:hover { color: var(--link-hover-color); text-decoration: underline; }
 
 /* Bedieningsknoppen in het schermenoverzicht */
-.wt-bedien { padding: 4px 10px !important; margin: 0 4px 2px 0; font-size: 12px !important; line-height: 1.4; white-space: nowrap; }
+#result_list td, #result_list th { vertical-align: middle; white-space: nowrap; }
+#result_list td.action-checkbox, #result_list th.action-checkbox-column { vertical-align: middle; }
+.wt-bedien-rij { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
+.wt-bedien { padding: 4px 10px !important; margin: 0 !important; font-size: 12px !important; line-height: 1.4; white-space: nowrap; }
 .wt-bedien-aan { background: #1a7f37 !important; }
 .wt-bedien-uit { background: #555 !important; }
 .wt-bedien-herstart { background: var(--wt-rood) !important; }
 .wt-bedien-verversen { background: var(--wt-paars) !important; }
-.wt-bedien-hint { color: #888; font-size: 12px; }
+.wt-bedien-hint { color: #999; font-size: 15px; cursor: help; }

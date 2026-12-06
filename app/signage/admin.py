@@ -89,7 +89,7 @@ class ScreenGroupAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
 
 @admin.register(Screen)
 class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
-    list_display = ["name", "group", "orientation", "agenda", "status", "last_seen", "last_ip", "player_link", "bediening"]
+    list_display = ["name", "group", "stand", "agenda", "status", "last_seen", "last_ip", "player_link", "bediening"]
     filter_horizontal = ["zalen"]
     list_filter = ["group", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
@@ -108,6 +108,10 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
         ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
         ("Apparaat", {"fields": ["location", "model", "ip_address", "mdc_pin", "mdc_id", "notes"]}),
     ]
+
+    @admin.display(description="oriëntatie", ordering="orientation")
+    def stand(self, obj):
+        return "Staand" if obj.orientation == "portrait" else "Liggend"
 
     @admin.display(description="agenda")
     def agenda(self, obj):
@@ -166,9 +170,9 @@ class ScreenAdmin(ZaalKeuzeMixin, admin.ModelAdmin):
                 )
             )
         if not obj.ip_address:
-            buttons.append(format_html('<span class="wt-bedien-hint" title="{}">geen IP</span>',
-                                       "Vul een vast IP-adres in om aan/uit en herstart te gebruiken."))
-        return mark_safe("".join(str(b) for b in buttons))
+            buttons.append(format_html('<span class="wt-bedien-hint" title="{}">ⓘ</span>',
+                                       "Vul bij dit scherm een vast IP-adres in om aan/uit en herstart te gebruiken."))
+        return mark_safe('<div class="wt-bedien-rij">' + "".join(str(b) for b in buttons) + "</div>")
 
     def changelist_view(self, request, extra_context=None):
         self.request = request
