@@ -1,7 +1,7 @@
 /* Agenda in het beheer, in de stijl van de Mac-agenda en wilminktheater.nl */
 #agenda-app { max-width: 1500px; }
 .agenda-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; margin: 0 0 8px; }
-.agenda-bar select { margin-left: 8px; min-width: 240px; padding: 6px 8px; border-radius: 6px; font-size: 15px; }
+.agenda-bar select { margin-left: 8px; min-width: 240px; height: auto; min-height: 36px; line-height: 1.4; padding: 5px 8px; border-radius: 6px; font-size: 15px; box-sizing: border-box; }
 .agenda-bar .chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .agenda-hint { color: #666; margin: 4px 0 14px; }
 .agenda-status { color: #666; }
