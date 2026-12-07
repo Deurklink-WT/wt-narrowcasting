@@ -49,7 +49,9 @@
      dagelijkse tijden nodig: die rijen verdwijnen zolang ze op de standaard staan. */
   function vasteDag() {
     var s0 = v('id_start_0'), e0 = v('id_end_0');
-    var eenDag = !!(s0 && e0 && s0 === e0);
+    // Gekoppelde voorstelling zonder eigen datum: vanaf/tot worden bij opslaan op die dag gezet.
+    var show = row('voorstelling') && row('voorstelling').style.display !== 'none' && v('id_voorstelling');
+    var eenDag = !!((s0 && e0 && s0 === e0) || (show && !s0 && !e0));
     var alle = document.querySelectorAll('input[name=weekdays]');
     var aan = document.querySelectorAll('input[name=weekdays]:checked');
     var rows = { weekdays: alle.length === aan.length, time_from: !v('id_time_from'), time_to: !v('id_time_to') };
