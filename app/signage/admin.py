@@ -367,6 +367,20 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
         self.message_user(request, f"{queryset.count()} scherm(en) krijgen binnen een minuut een verse pagina.")
 
 
+def tijdvak(show):
+    """Van een uur voor zaal open (of aanvang) tot het einde van de voorstelling."""
+    from datetime import timedelta
+
+    from django.utils.dateparse import parse_datetime
+
+    begin = parse_datetime(show.get("start") or "")
+    einde = parse_datetime(show.get("end") or "") or (begin + timedelta(hours=3) if begin else None)
+    if begin and show.get("doors_text"):
+        h, m = map(int, show["doors_text"].split(":"))
+        begin = begin.replace(hour=h, minute=m)
+    return (begin - timedelta(hours=1) if begin else None), einde
+
+
 class ContentItemForm(forms.ModelForm):
     weekdays = forms.MultipleChoiceField(
         label="dagen",
@@ -392,6 +406,10 @@ class ContentItemForm(forms.ModelForm):
                 self.initial["voorstelling"] = f"{self.instance.yesplan_day}|{self.instance.yesplan_event}"
         if "voorstelling" in self.fields:
             self.fields["voorstelling"].choices = self._voorstellingen()
+            # Nieuw vanuit een voorstelling: tijden meteen invullen, dan staat het item direct goed in de agenda.
+            show = self._shows.get(self.initial.get("voorstelling") or "")
+            if show and not self.is_bound and not self.initial.get("start") and not self.initial.get("end"):
+                self.initial["start"], self.initial["end"] = tijdvak(show)
 
     def _voorstellingen(self):
         from datetime import date
@@ -447,18 +465,9 @@ class ContentItemForm(forms.ModelForm):
         keuze = data.get("voorstelling") or ""
         show = getattr(self, "_shows", {}).get(keuze)
         if kind == ContentItem.KIND_TEMPLATE and show:
-            from datetime import timedelta
-
-            from django.utils.dateparse import parse_datetime
-
-            # Tijdvak automatisch: een uur voor zaal open (of aanvang) tot het einde van de voorstelling.
-            begin = parse_datetime(show.get("start") or "")
-            einde = parse_datetime(show.get("end") or "") or (begin + timedelta(hours=3) if begin else None)
-            if begin and show.get("doors_text"):
-                h, m = map(int, show["doors_text"].split(":"))
-                begin = begin.replace(hour=h, minute=m)
+            begin, einde = tijdvak(show)
             if begin and not data.get("start"):
-                data["start"] = begin - timedelta(hours=1)
+                data["start"] = begin
             if einde and not data.get("end"):
                 data["end"] = einde
         if kind == ContentItem.KIND_TEMPLATE:
