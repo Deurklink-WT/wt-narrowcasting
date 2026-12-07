@@ -368,17 +368,15 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
 
 
 def tijdvak(show):
-    """Van een uur voor zaal open (of aanvang) tot het einde van de voorstelling."""
+    """Van een uur voor aanvang tot een uur na het einde van de voorstelling."""
     from datetime import timedelta
 
     from django.utils.dateparse import parse_datetime
 
+    uur = timedelta(hours=1)
     begin = parse_datetime(show.get("start") or "")
-    einde = parse_datetime(show.get("end") or "") or (begin + timedelta(hours=3) if begin else None)
-    if begin and show.get("doors_text"):
-        h, m = map(int, show["doors_text"].split(":"))
-        begin = begin.replace(hour=h, minute=m)
-    return (begin - timedelta(hours=1) if begin else None), einde
+    einde = parse_datetime(show.get("end") or "") or (begin + 3 * uur if begin else None)
+    return (begin - uur if begin else None), (einde + uur if einde else None)
 
 
 class ContentItemForm(forms.ModelForm):
