@@ -283,7 +283,7 @@ ARROW_CHOICES = [
 
 class Sjabloon(models.Model):
     LAYOUT_CHOICES = [
-        ("wayfinding", "Wayfinding / welkom: foto, kop en informatieregels"),
+        ("wayfinding", "Bewegwijzering / welkom: foto, kop en informatieregels"),
         ("promotie", "Promotie: grote foto met titel"),
         ("mededeling", "Mededeling: grote tekst op een kleurvlak"),
         ("menukaart", "Menukaart / aanbieding: kop en prijslijst"),
@@ -354,7 +354,7 @@ class ContentItem(models.Model):
         (KIND_IMAGE, "Afbeelding (JPG/PNG)"),
         (KIND_VIDEO, "Video (MP4)"),
         (KIND_WEBPAGE, "Webpagina"),
-        (KIND_TEMPLATE, "Huisstijl-sjabloon (wayfinding, promotie, mededeling, menukaart, uitgang)"),
+        (KIND_TEMPLATE, "Huisstijl-sjabloon (bewegwijzering, promotie, mededeling, menukaart, uitgang)"),
         (KIND_DAYOVERVIEW, "Dagoverzicht uit Yesplan (automatisch)"),
         (KIND_RSS, "Nieuws uit een RSS-feed (automatisch)"),
         (KIND_OV, "OV-info: vertrektijden treinen (automatisch)"),
@@ -382,7 +382,7 @@ class ContentItem(models.Model):
     yesplan_event = models.CharField("voorstelling (Yesplan-id)", max_length=64, blank=True, editable=False)
     yesplan_day = models.DateField("dag van de voorstelling", null=True, blank=True, editable=False)
     arrow = models.CharField("pijl", max_length=10, choices=ARROW_CHOICES, blank=True,
-                             help_text="Bij wayfinding en uitgang: welke kant op?")
+                             help_text="Bij bewegwijzering en uitgang: welke kant op?")
     url = models.URLField(
         "webadres", blank=True, max_length=500,
         help_text="Het adres van de webpagina, bijv. https://www.wilminktheater.nl",

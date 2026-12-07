@@ -566,18 +566,18 @@ class VoorstellingKoppelenTests(TestCase):
     def test_kiezen_en_tijden(self):
         from .models import Sjabloon
 
-        sj = Sjabloon.objects.get(name="Wayfinding voorstelling")
+        sj = Sjabloon.objects.get(name="Bewegwijzering voorstelling")
         group = ScreenGroup.objects.create(name="Foyer")
         with mock.patch("signage.yesplan.upcoming", return_value=[self.SHOW]):
             r = self.client.get("/beheer/signage/contentitem/add/", {"kind": "template", "voorstelling": "2026-12-12|77"})
             self.assertContains(r, "PAY. Zaal · CATS")
             r = self.client.post("/beheer/signage/contentitem/add/", {
-                "title": "Wayfinding CATS", "kind": "template", "is_active": "on", "duration": 10, "orientation": "all",
+                "title": "Bewegwijzering CATS", "kind": "template", "is_active": "on", "duration": 10, "orientation": "all",
                 "rss_count": 5, "order": 100, "weekdays": list("1234567"), "groups": [group.pk],
                 "sjabloon": sj.pk, "voorstelling": "2026-12-12|77", "info_rows": "Ingang: F",
             })
         self.assertEqual(r.status_code, 302, r.content[-3000:])
-        item = ContentItem.objects.get(title="Wayfinding CATS")
+        item = ContentItem.objects.get(title="Bewegwijzering CATS")
         self.assertEqual((str(item.yesplan_day), item.yesplan_event), ("2026-12-12", "77"))
         self.assertEqual(timezone.localtime(item.start).strftime("%H:%M"), "18:30")
         self.assertEqual(timezone.localtime(item.end).strftime("%H:%M"), "22:45")

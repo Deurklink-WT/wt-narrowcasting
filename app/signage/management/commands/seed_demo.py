@@ -16,7 +16,7 @@ class Command(BaseCommand):
         for name, desc in [
             ("Artiesteningang", "Dagoverzicht voor artiesten en medewerkers"),
             ("Testopstelling", "Vrije testopstelling, krijgt nieuwe functies als eerste"),
-            ("Foyer", "Publiek: promotie en wayfinding"),
+            ("Foyer", "Publiek: promotie en bewegwijzering"),
             ("Horeca", "Menukaarten en aanbiedingen rond de bar"),
             ("Kassa", "Kassa en publieksservice"),
         ]:
