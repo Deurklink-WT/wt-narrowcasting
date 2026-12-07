@@ -45,7 +45,18 @@
     return Array.prototype.filter.call(e.options, function (o) { return e.id.slice(-3) === '_to' || o.selected; })
       .map(function (o) { return o.text; });
   }
+  /* Een item met begin en eind op dezelfde dag (zoals uit de agenda) heeft geen weekdagen of
+     dagelijkse tijden nodig: die rijen verdwijnen zolang ze op de standaard staan. */
+  function vasteDag() {
+    var s0 = v('id_start_0'), e0 = v('id_end_0');
+    var eenDag = !!(s0 && e0 && s0 === e0);
+    var alle = document.querySelectorAll('input[name=weekdays]');
+    var aan = document.querySelectorAll('input[name=weekdays]:checked');
+    var rows = { weekdays: alle.length === aan.length, time_from: !v('id_time_from'), time_to: !v('id_time_to') };
+    Object.keys(rows).forEach(function (k) { var r = row(k); if (r) { r.style.display = eenDag && rows[k] ? 'none' : ''; } });
+  }
   function samenvatting() {
+    vasteDag();
     var box = document.getElementById('wt-wanneer');
     if (!box) { return; }
     var s0 = v('id_start_0'), s1 = v('id_start_1'), e0 = v('id_end_0'), e1 = v('id_end_1');
