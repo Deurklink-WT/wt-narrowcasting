@@ -40,9 +40,7 @@ html, body {
 .layer img.full, .layer video.full {
   width: 100%; height: 100%; object-fit: contain; display: block; background: #000;
 }
-.layer .video-canvas { position: absolute; inset: 0; left: 0; top: 0; width: 100%; height: 100%; background: #000; }
-.layer .video-canvas canvas { display: block; width: 100%; height: 100%; }
-.layer .video-bron { position: absolute; left: 0; top: 0; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; }
+.layer video.voorgedraaid { position: absolute; left: 50%; top: 50%; object-fit: contain; display: block; background: #000; }
 .layer iframe.full { width: 100%; height: 100%; border: 0; background: #fff; }
 #offline {
   position: absolute; right: 14px; top: 14px; width: 14px; height: 14px;

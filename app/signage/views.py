@@ -10,7 +10,9 @@ from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 
-from . import ov, rss, tizenpkg, yesplan
+from urllib.parse import urlparse
+
+from . import ov, rss, tizenpkg, videodraai, yesplan
 from .models import ContentItem, Screen, Sjabloon, Slideshow
 
 _HERE = Path(__file__).resolve().parent
@@ -215,9 +217,29 @@ def api_playlist(request, key):
             "screen": _screen_payload(screen),
             "player_version": PLAYER_VERSION,
             "server_time": timezone.localtime().isoformat(),
-            "items": playlist_payload(items, request),
+            "items": _draai_videos(playlist_payload(items, request), screen, request),
         }
     )
+
+
+def _draai_videos(items, screen, request):
+    """Op een scherm dat de player zelf draait: video's vervangen door een vooraf gedraaide versie.
+
+    Samsung speelt video op een aparte laag die de CSS-rotatie negeert; een vooraf gedraaid
+    filmpje (dat de player daarna niet meer draait) staat dan wel goed. Zolang de gedraaide
+    versie nog gemaakt wordt, krijgt het scherm het origineel.
+    """
+    hoek = (screen.rotation or 0) % 360
+    if not hoek:
+        return items
+    for it in items:
+        if it.get("kind") != ContentItem.KIND_VIDEO or not it.get("src"):
+            continue
+        pad = videodraai.gedraaide_url(urlparse(it["src"]).path, hoek)
+        if pad:
+            it["src"] = request.build_absolute_uri(pad)
+            it["voorgedraaid"] = True
+    return items
 
 
 @staff_member_required
