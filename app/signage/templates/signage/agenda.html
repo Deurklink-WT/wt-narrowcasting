@@ -301,7 +301,7 @@
       pop.querySelector('.pop-title').textContent = ev.title;
       pop.querySelector('.pop-extra').textContent = p.extra || '';
       var dl = pop.querySelector('.pop-times'); dl.innerHTML = '';
-      [['zaal open', p.zaal_open], ['aanvang', p.aanvang], ['einde pauze', p.einde_pauze], ['einde', p.einde]].forEach(function (r) {
+      [['zaal open', p.zaal_open], ['aanvang', p.aanvang], ['pauze', p.pauze], ['einde', p.einde]].forEach(function (r) {
         if (!r[1]) { return; }
         var dt = document.createElement('dt'); dt.textContent = r[0];
         var dd = document.createElement('dd'); dd.textContent = r[1];

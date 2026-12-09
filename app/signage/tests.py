@@ -610,7 +610,7 @@ class VoorstellingKoppelenTests(TestCase):
             t = serialize_item(item, RequestFactory().get("/"))["template"]
         self.assertEqual(t["heading"], "CATS")
         self.assertEqual(t["kicker"], "Vandaag in de PAY. Zaal:")
-        self.assertEqual([r["label"] for r in t["rows"]], ["Ingang", "Zaal open", "Aanvang", "Einde pauze", "Einde"])
+        self.assertEqual([r["label"] for r in t["rows"]], ["Ingang", "Zaal open", "Aanvang", "Pauze", "Einde"])
 
 
 class StrakBeheerTests(TestCase):
@@ -1001,3 +1001,24 @@ class GroepRechtenTests(TestCase):
         self.assertFalse(horeca.permissions.exists())
         call_command("setup_roles", "--opnieuw", verbosity=0)
         self.assertTrue(horeca.permissions.filter(codename="change_contentitem").exists())
+
+
+class TijdschemaTijdenTests(TestCase):
+    def test_voorstelling_en_pauze_uit_tijdschema(self):
+        from signage.yesplan import times_from_schedule
+
+        entries = [{"starttime": t, "description": d} for t, d in [
+            ("2026-12-10T13:00:00+01:00", "Opbouw (start)"), ("2026-12-10T17:00:00+01:00", "Opbouw (stop)"),
+            ("2026-12-10T20:00:00+01:00", "Voorstelling (start)"), ("2026-12-10T21:00:00+01:00", "Pauze (start)"),
+            ("2026-12-10T21:25:00+01:00", "Pauze (stop)"), ("2026-12-10T22:25:00+01:00", "Voorstelling (stop)"),
+            ("2026-12-10T19:30:00+01:00", "Zaal open"),
+        ]]
+        st = times_from_schedule(entries)
+        self.assertEqual([st[k][11:16] for k in ("show_start", "show_stop", "pause_start", "pause_stop", "doors")],
+                         ["20:00", "22:25", "21:00", "21:25", "19:30"])
+
+    def test_pauze_tekst(self):
+        from signage.views import pauze
+
+        self.assertEqual(pauze({"pause_start_text": "21:00", "pause_end_text": "21:25"}), "21:00 – 21:25")
+        self.assertEqual(pauze({"pause_end_text": "21:25"}), "tot 21:25")

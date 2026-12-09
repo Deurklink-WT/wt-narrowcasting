@@ -33,6 +33,14 @@ def _client_ip(request):
     return (fwd.split(",")[0].strip() if fwd else request.META.get("REMOTE_ADDR")) or None
 
 
+def pauze(show):
+    """'21:00 – 21:25', of alleen het einde als het begin onbekend is."""
+    begin, einde = show.get("pause_start_text"), show.get("pause_end_text")
+    if begin and einde:
+        return f"{begin} – {einde}"
+    return f"tot {einde}" if einde else begin or ""
+
+
 def serialize_item(item, request):
     data = {
         "id": item.id,
@@ -83,11 +91,12 @@ def serialize_item(item, request):
             t["heading"] = item.heading or show["name"] or t["heading"]
             if not item.kicker and show.get("location"):
                 t["kicker"] = f"Vandaag in de {show['location']}:"
-            for label, key in (("Zaal open", "doors_text"), ("Aanvang", "start_text"),
-                               ("Einde pauze", "pause_end_text"), ("Einde", "end_text")):
-                if show.get(key):
-                    t["rows"].append({"label": label, "value": show[key]})
-            data["modified"] += "|" + "|".join(show.get(k) or "" for k in ("name", "doors_text", "start_text", "end_text"))
+            for label, value in (("Zaal open", show.get("doors_text")), ("Aanvang", show.get("start_text")),
+                                 ("Pauze", pauze(show)), ("Einde", show.get("end_text"))):
+                if value:
+                    t["rows"].append({"label": label, "value": value})
+            data["modified"] += "|" + "|".join(show.get(k) or "" for k in (
+                "name", "doors_text", "start_text", "pause_start_text", "pause_end_text", "end_text"))
         if sj:
             data["modified"] += f"|sj{sj.pk}"
     return data

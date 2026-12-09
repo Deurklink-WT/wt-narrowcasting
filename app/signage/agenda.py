@@ -196,7 +196,7 @@ def agenda_data(request):
                         "aanvang": e.get("start_text", ""),
                         "einde": e.get("end_text", ""),
                         "zaal_open": e.get("doors_text", ""),
-                        "einde_pauze": e.get("pause_end_text", ""),
+                        "pauze": " – ".join(t for t in (e.get("pause_start_text"), e.get("pause_end_text")) if t),
                         "extra": e.get("extra", ""),
                     },
                 }

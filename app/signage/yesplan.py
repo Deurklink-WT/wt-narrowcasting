@@ -167,6 +167,50 @@ def blocks_from_schedule(entries, day=None):
     ]
 
 
+VOORSTELLING = ("voorstelling", "concert", "uitvoering", "show")
+ZAAL_OPEN = ("zaal open", "zaalopen", "deuren open", "deur open")
+
+
+def times_from_schedule(entries, day=None):
+    """Voorstelling, pauze en zaal open uit het Yesplan-tijdschema ('Voorstelling (start)', 'Pauze (stop)', ...)."""
+    out = {}
+    for entry in entries or []:
+        desc = " ".join((entry.get("description") or "").split())
+        tijd = entry.get("starttime")
+        if not tijd:
+            continue
+        naam = _blok_naam(desc).lower()
+        kant = "start" if desc.endswith("(start)") else "stop" if desc.endswith("(stop)") else ""
+        if naam in VOORSTELLING and kant:
+            key = "show_" + kant
+            if kant == "start":
+                out.setdefault(key, tijd)  # eerste start
+            else:
+                out[key] = tijd  # laatste stop
+        elif naam.startswith("pauze") and kant:
+            out.setdefault("pause_" + kant, tijd)
+        elif any(w in naam for w in ZAAL_OPEN):
+            out.setdefault("doors", tijd)
+    return out
+
+
+def _schedules(cfg, ids):
+    """Tijdschema's van meerdere events tegelijk ophalen."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def een(event_id):
+        try:
+            return event_id, fetch_schedule(cfg, event_id)
+        except YesplanError as exc:
+            log.warning("Tijdschema voor %s mislukt: %s", event_id, exc)
+            return event_id, []
+
+    if not ids:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(8, len(ids))) as pool:
+        return dict(pool.map(een, ids))
+
+
 def _base(cfg):
     base = cfg.base_url.rstrip("/")
     return base[:-4] if base.endswith("/api") else base
@@ -246,24 +290,24 @@ def build_from_yesplan(cfg, day, with_blocks=False):
                 _remember_zaal(loc["id"], loc.get("name") or "")
                 known.add(str(loc["id"]))
     names = {z.yesplan_id: z.screen_name for z in YesplanZaal.objects.all()}
+    kept = [ev for ev in raw if _keep(cfg, ev)]
+    schemas = _schedules(cfg, [ev["id"] for ev in kept if ev.get("id")])
     result = []
-    for ev in raw:
-        if not _keep(cfg, ev):
-            continue
+    for ev in kept:
         custom = {}
         if keywords and ev.get("id"):
             try:
                 custom = fetch_customdata(cfg, ev["id"], keywords)
             except YesplanError as exc:
                 log.warning("Custom data voor %s mislukt: %s", ev.get("id"), exc)
-        blocks = []
-        if with_blocks and ev.get("id"):
-            try:
-                blocks = blocks_from_schedule(fetch_schedule(cfg, ev["id"]), day)
-            except YesplanError as exc:
-                log.warning("Tijdschema voor %s mislukt: %s", ev.get("id"), exc)
-        start = ev.get(cfg.start_field) or ev.get("starttime")
-        end = ev.get(cfg.end_field) or ev.get("endtime")
+        schema = schemas.get(ev.get("id"), [])
+        blocks = blocks_from_schedule(schema, day) if with_blocks else []
+        st = times_from_schedule(schema, day)
+        # Voorkeur: de voorstellingstijden uit het tijdschema, anders de ingestelde velden.
+        start = st.get("show_start") or ev.get(cfg.start_field) or ev.get("starttime")
+        end = st.get("show_stop") or ev.get(cfg.end_field) or ev.get("endtime")
+        doors = custom.get(cfg.doors_keyword) if cfg.doors_keyword else None
+        pause_end = custom.get(cfg.pause_end_keyword) if cfg.pause_end_keyword else None
         start_iso, end_iso = _iso(start, day), _iso(end, day)
         if start_iso and end_iso and end_iso <= start_iso:
             # Alleen een tijd en eindigt na middernacht (bijv. 23:00 tot 00:00): einde is de volgende dag.
@@ -278,8 +322,9 @@ def build_from_yesplan(cfg, day, with_blocks=False):
                 "start_text": _hhmm(start),
                 "end": end_iso,
                 "end_text": _hhmm(end),
-                "doors_text": _hhmm(custom.get(cfg.doors_keyword)) if cfg.doors_keyword else "",
-                "pause_end_text": _hhmm(custom.get(cfg.pause_end_keyword)) if cfg.pause_end_keyword else "",
+                "doors_text": _hhmm(doors or st.get("doors")),
+                "pause_start_text": _hhmm(st.get("pause_start")),
+                "pause_end_text": _hhmm(pause_end or st.get("pause_stop")),
                 "extra": str(custom.get(cfg.extra_keyword) or "") if cfg.extra_keyword else "",
                 # Meer dan één blok (bv. opbouw / voorstelling / afbouw): de player toont het blok van dat moment.
                 "blocks": blocks if len(blocks) > 1 else [],
