@@ -790,10 +790,45 @@ class MeerdereBestandenField(forms.FileField):
         return [single(data, initial)]
 
 
-class UploadForm(forms.Form):
+class SlideshowVelden(forms.Form):
+    """Bestanden meteen als slideshow op schermgroepen zetten: elk bestand wordt een content-item."""
+    groepen = forms.ModelMultipleChoiceField(
+        label="Meteen als slideshow tonen op", queryset=ScreenGroup.objects.none(), required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="Leeg laten = alleen in de mediabibliotheek zetten.",
+    )
+    seconden = forms.IntegerField(label="Seconden per dia", min_value=2, max_value=600, initial=8, required=False)
+
+    def clean_seconden(self):
+        return self.cleaned_data.get("seconden") or 8
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["groepen"].queryset = allowed_groups(user).order_by("name") if user else ScreenGroup.objects.none()
+
+
+def maak_slideshow(mediafiles, groepen, seconden, user):
+    """Per mediabestand een content-item op deze groepen, in de gekozen volgorde. Geeft het aantal terug."""
+    n = 0
+    for i, mf in enumerate(mediafiles):
+        item = ContentItem.objects.create(
+            title=mf.title[:150] or f"Dia {i + 1}",
+            kind=ContentItem.KIND_VIDEO if mf.kind == "video" else ContentItem.KIND_IMAGE,
+            media=mf,
+            duration=0 if mf.kind == "video" else seconden,
+            order=100 + i,
+            created_by=user,
+        )
+        item.groups.set(groepen)
+        n += 1
+    return n
+
+
+class UploadForm(SlideshowVelden):
     bestanden = MeerdereBestandenField(label="Bestanden")
     tags = forms.CharField(label="Labels", required=False,
                            widget=forms.TextInput(attrs={"placeholder": "bijv. horeca, kerst"}))
+    field_order = ["bestanden", "tags", "groepen", "seconden"]
 
     def clean_bestanden(self):
         from . import media
@@ -814,6 +849,30 @@ class MediaFileAdmin(Strak):
     search_fields = ["title", "tags"]
     readonly_fields = ["preview", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
     list_per_page = 50
+    actions = ["als_slideshow"]
+
+    @admin.action(description="Als slideshow op een schermgroep zetten")
+    def als_slideshow(self, request, queryset):
+        if not request.user.has_perm("signage.add_contentitem"):
+            raise PermissionDenied
+        form = SlideshowVelden(request.POST if "slideshow" in request.POST else None, user=request.user)
+        if "slideshow" in request.POST and form.is_valid():
+            groepen = form.cleaned_data["groepen"]
+            if not groepen:
+                form.add_error("groepen", "Kies minstens één schermgroep.")
+            else:
+                n = maak_slideshow(queryset.order_by("title"), groepen, form.cleaned_data["seconden"], request.user)
+                self.message_user(request, f"{n} dia('s) op {', '.join(g.name for g in groepen)} gezet.", messages.SUCCESS)
+                return HttpResponseRedirect(reverse("admin:signage_contentitem_changelist"))
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Als slideshow tonen",
+            "opts": self.model._meta,
+            "form": form,
+            "bestanden": queryset.order_by("title"),
+            "action_checkbox_name": admin.helpers.ACTION_CHECKBOX_NAME,
+        }
+        return TemplateResponse(request, "admin/signage/mediafile/slideshow.html", context)
 
     def get_fields(self, request, obj=None):
         if obj is None:
@@ -893,14 +952,21 @@ class MediaFileAdmin(Strak):
     def upload_view(self, request):
         if not self.has_add_permission(request):
             raise PermissionDenied
-        form = UploadForm(request.POST or None, request.FILES or None)
+        form = UploadForm(request.POST or None, request.FILES or None, user=request.user)
         if request.method == "POST" and form.is_valid():
-            n = 0
+            nieuw = []
             for f in form.cleaned_data["bestanden"]:
                 mf = MediaFile(file=f, tags=form.cleaned_data["tags"], uploaded_by=request.user)
                 mf.save()
-                n += 1
-            self.message_user(request, f"{n} bestand(en) toegevoegd aan Media.", messages.SUCCESS)
+                nieuw.append(mf)
+            groepen = form.cleaned_data["groepen"]
+            if groepen:
+                maak_slideshow(nieuw, groepen, form.cleaned_data["seconden"], request.user)
+                namen = ", ".join(g.name for g in groepen)
+                self.message_user(request, f"{len(nieuw)} bestand(en) toegevoegd en als slideshow op {namen} gezet.",
+                                  messages.SUCCESS)
+                return HttpResponseRedirect(reverse("admin:signage_contentitem_changelist"))
+            self.message_user(request, f"{len(nieuw)} bestand(en) toegevoegd aan Media.", messages.SUCCESS)
             return HttpResponseRedirect(reverse("admin:signage_mediafile_changelist"))
         context = {
             **self.admin_site.each_context(request),

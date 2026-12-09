@@ -730,3 +730,19 @@ class ZaalVolgordeTests(TestCase):
             {"name": "d", "location": "PAY", "location_ids": ["1"]},
         ]
         self.assertEqual([e["name"] for e in yesplan.sort_by_zaal(events)], ["b", "a", "d", "c"])
+
+
+class SlideshowTests(TestCase):
+    def test_maak_slideshow(self):
+        from django.contrib.auth.models import User
+
+        from .admin import maak_slideshow
+        from .models import MediaFile
+
+        g = ScreenGroup.objects.create(name="Artiesteningang")
+        a = MediaFile.objects.create(title="poster a", file="media/a.jpg", kind="image", width=1, height=1, size=1)
+        b = MediaFile.objects.create(title="film b", file="media/b.mp4", kind="video", width=1, height=1, size=1)
+        user = User.objects.create_superuser("x", "", "x")
+        self.assertEqual(maak_slideshow([a, b], [g], 8, user), 2)
+        items = list(ContentItem.objects.filter(groups=g).order_by("order"))
+        self.assertEqual([(i.title, i.kind, i.duration) for i in items], [("poster a", "image", 8), ("film b", "video", 0)])

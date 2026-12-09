@@ -13,6 +13,14 @@
     </label>
     {{ form.bestanden.errors }}
     <p><label>{{ form.tags.label }} {{ form.tags }}</label></p>
+    <fieldset class="wt-slideshow">
+      <p><b>{{ form.groepen.label }}</b> <span class="help">{{ form.groepen.help_text }}</span></p>
+      {{ form.groepen }}
+      {{ form.groepen.errors }}
+      <p><label>{{ form.seconden.label }} {{ form.seconden }}</label> {{ form.seconden.errors }}</p>
+      <p class="help">Elk bestand wordt een eigen dia, in de volgorde van uploaden. Video's spelen helemaal af.
+        Daarna kun je ze bij Content nog aanpassen, verplaatsen of een planning geven.</p>
+    </fieldset>
     <button type="submit" class="button default" onclick="this.textContent='Bezig met uploaden…';">Uploaden</button>
   </form>
 </div>
