@@ -165,17 +165,48 @@
     var started = false;
     // Vangnet: laadt de video niet binnen 15 seconden, dan overslaan (anders blijft het scherm hangen).
     var waakhond = setTimeout(function () { if (!started) { started = true; done(null); } }, 15000);
+    // Draait de player het beeld zelf (beeld draaien ≠ 0)? Samsung tekent video dan op een eigen laag die
+    // niet meedraait. Daarom tekenen we de video dan in een canvas; dat draait wel gewoon mee.
+    var viaCanvas = (state.screen.rotation || 0) % 360 !== 0;
     v.oncanplay = function () {
       if (started) { return; }
       started = true;
       clearTimeout(waakhond);
       var p = v.play();
       if (p && p.catch) { p.catch(function () { /* autoplay geweigerd */ }); }
-      done(v);
+      done(viaCanvas ? videoCanvas(v) : v);
     };
     v.onerror = function () { clearTimeout(waakhond); if (!started) { started = true; done(null); } else { onEnded(); } };
     v.onended = function () { onEnded(); };
     v.src = item.src;
+  }
+
+  function videoCanvas(v) {
+    var portrait = state.screen.orientation !== 'landscape';
+    var W = portrait ? 1080 : 1920, H = portrait ? 1920 : 1080;
+    var wrap = el('div', 'full video-canvas');
+    var c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    c.className = 'full';
+    var ctx = c.getContext('2d');
+    // De video zelf blijft in de pagina (nodig om af te spelen), maar onzichtbaar klein.
+    v.className = 'video-bron';
+    wrap.appendChild(c);
+    wrap.appendChild(v);
+    function teken() {
+      if (!wrap.isConnected && wrap._gestart) { return; }  // dia is weg: stoppen
+      if (wrap.isConnected) { wrap._gestart = true; }
+      if (v.videoWidth) {
+        var s = Math.min(W / v.videoWidth, H / v.videoHeight);
+        var w = v.videoWidth * s, h = v.videoHeight * s;
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, W, H);
+        ctx.drawImage(v, (W - w) / 2, (H - h) / 2, w, h);
+      }
+      (window.requestAnimationFrame || function (f) { setTimeout(f, 33); })(teken);
+    }
+    teken();
+    return wrap;
   }
 
   function renderWebpage(item, done) {
