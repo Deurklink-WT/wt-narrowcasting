@@ -424,7 +424,7 @@
   function timeBlock(label, value) {
     var b = el('div', 'ov-time');
     b.appendChild(el('b', null, value));
-    b.appendChild(el('span', null, label));
+    if (label) { b.appendChild(el('span', null, label)); }
     return b;
   }
 
@@ -490,9 +490,14 @@
         if (e.extra) { row.appendChild(el('div', 'ov-extra', e.extra)); }
         var times = el('div', 'ov-times');
         if (e.doors_text) { times.appendChild(timeBlock('zaal open', e.doors_text)); }
-        if (e.start_text) { times.appendChild(timeBlock('aanvang', e.start_text)); }
-        if (e.pause_end_text) { times.appendChild(timeBlock('einde pauze', e.pause_end_text)); }
-        if (e.end_text) { times.appendChild(timeBlock('einde', e.end_text)); }
+        // Aanvang en einde zonder label, als '09:00 – 16:30'; einde pauze staat er met label tussen.
+        if (e.start_text && e.end_text && !e.pause_end_text) {
+          times.appendChild(timeBlock(null, e.start_text + ' – ' + e.end_text));
+        } else {
+          if (e.start_text) { times.appendChild(timeBlock(null, e.start_text)); }
+          if (e.pause_end_text) { times.appendChild(timeBlock('einde pauze', e.pause_end_text)); }
+          if (e.end_text) { times.appendChild(timeBlock(null, (e.start_text ? '– ' : 'tot ') + e.end_text)); }
+        }
         row.appendChild(times);
         inner.appendChild(row);
       });
