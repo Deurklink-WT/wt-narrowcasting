@@ -6,7 +6,7 @@ eenvoudige lijst die de player toont. Gaat er iets mis, dan blijft de laatst
 gelukte lijst staan, zodat het scherm nooit leeg wordt door een storing.
 """
 import logging
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 
 import requests
 from django.core.cache import cache
@@ -214,15 +214,19 @@ def build_from_yesplan(cfg, day):
                 log.warning("Custom data voor %s mislukt: %s", ev.get("id"), exc)
         start = ev.get(cfg.start_field) or ev.get("starttime")
         end = ev.get(cfg.end_field) or ev.get("endtime")
+        start_iso, end_iso = _iso(start, day), _iso(end, day)
+        if start_iso and end_iso and end_iso <= start_iso:
+            # Alleen een tijd en eindigt na middernacht (bijv. 23:00 tot 00:00): einde is de volgende dag.
+            end_iso = (datetime.fromisoformat(end_iso) + timedelta(days=1)).isoformat()
         result.append(
             {
                 "id": str(ev.get("id") or ""),
                 "name": ev.get("name") or "",
                 "location": _location_names(ev, names),
                 "location_ids": [str(l.get("id")) for l in ev.get("locations") or [] if l.get("id")],
-                "start": _iso(start, day),
+                "start": start_iso,
                 "start_text": _hhmm(start),
-                "end": _iso(end, day),
+                "end": end_iso,
                 "end_text": _hhmm(end),
                 "doors_text": _hhmm(custom.get(cfg.doors_keyword)) if cfg.doors_keyword else "",
                 "pause_end_text": _hhmm(custom.get(cfg.pause_end_keyword)) if cfg.pause_end_keyword else "",

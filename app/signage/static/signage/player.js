@@ -444,9 +444,14 @@
     var list = el('div', 'ov-list');
     root.appendChild(list);
     var foot = el('div', 'ov-foot');
+    // Staand staan titel en datum onderin (zie player.css); liggend blijven ze bovenin.
+    var footTitle = el('span', 'ov-foot-title');
+    footTitle.appendChild(el('b', null, data.title || 'Vandaag in huis'));
+    var footDate = el('span', 'ov-foot-date', dateEl.textContent);
+    footTitle.appendChild(footDate);
     var footLeft = el('span');
     var footRight = el('span');
-    foot.appendChild(footLeft); foot.appendChild(footRight);
+    foot.appendChild(footTitle); foot.appendChild(footLeft); foot.appendChild(footRight);
     var bar = el('div', 'wt-bar'); bar.appendChild(foot);
     root.appendChild(bar);
     if (data.error) { footLeft.textContent = 'Laatst bekende gegevens'; }
@@ -514,7 +519,7 @@
     root._update = function () {
       var t = theaterNow();
       var datum = DAYS[t.getUTCDay()] + ' ' + t.getUTCDate() + ' ' + MONTHS[t.getUTCMonth()];
-      if (dateEl.textContent !== datum) { dateEl.textContent = datum; }
+      if (dateEl.textContent !== datum) { dateEl.textContent = datum; footDate.textContent = datum; }
       var nieuw = state.overview || data;
       var evs = nieuw.events || [];
       var st = stand(evs);
