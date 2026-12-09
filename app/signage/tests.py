@@ -784,6 +784,25 @@ class SlideshowMenuTests(TestCase):
         items = self.client.get("/api/player/ai/").json()["items"]
         self.assertEqual([i["transition"] for i in items], ["hard", "crossfade"])
 
+    def test_overlay_in_player(self):
+        from .models import MediaFile
+
+        items = self.client.get("/api/player/ai/").json()["items"]
+        self.assertTrue(all("overlay" not in i for i in items))
+        logo = MediaFile.objects.create(title="logo", file="media/logo.png", kind="image", width=1, height=1, size=1)
+        self.show.overlay = logo
+        self.show.save()
+        dia = self.show.dias.get(volgorde=10)
+        dia.overlay_tekst = "Nog 2 plaatsen"
+        dia.tekst_positie = "boven"
+        dia.save()
+        items = self.client.get("/api/player/ai/").json()["items"]
+        self.assertEqual(items[0]["overlay"]["text"], "Nog 2 plaatsen")
+        self.assertEqual(items[0]["overlay"]["position"], "boven")
+        self.assertTrue(items[0]["overlay"]["src"].endswith("/media/media/logo.png"))
+        self.assertTrue(items[1]["overlay"]["src"].endswith("/media/media/logo.png"))
+        self.assertEqual(items[1]["overlay"]["text"], "")
+
     def test_dia_moet_een_keuze_hebben(self):
         from django.core.exceptions import ValidationError
 

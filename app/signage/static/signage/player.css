@@ -286,3 +286,18 @@ html, body {
 .tpl-rows.veel .tpl-row.met-icoon, .tpl-rows.heel-veel .tpl-row.met-icoon { gap: 36px; }
 #stage.landscape .tpl-rows.veel .tpl-value { font-size: 50px; }
 #stage.landscape .tpl-rows.heel-veel .tpl-value { font-size: 40px; }
+
+/* Overlay: PNG met transparantie en/of tekst over een dia */
+.layer .met-overlay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.layer .overlay-beeld {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; z-index: 5;
+}
+.layer .overlay-tekst {
+  position: absolute; left: 60px; right: 60px; z-index: 6; text-align: center;
+  font-family: inherit; font-weight: 800; font-size: 72px; line-height: 1.1; color: #fff;
+  text-shadow: 0 3px 18px rgba(0, 0, 0, 0.65), 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+.layer .overlay-tekst.boven { top: 90px; }
+.layer .overlay-tekst.midden { top: 50%; transform: translateY(-50%); }
+.layer .overlay-tekst.onder { bottom: 110px; }
+#stage.landscape .layer .overlay-tekst { font-size: 60px; }

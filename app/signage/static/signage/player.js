@@ -591,6 +591,25 @@
     done(root);
   }
 
+  /* ---------- overlay (PNG met transparantie en/of tekst over een dia) ---------- */
+
+  function metOverlay(node, ov) {
+    var wrap = el('div', 'full met-overlay');
+    wrap.appendChild(node);
+    if (ov.src) {
+      var img = el('img', 'overlay-beeld');
+      img.src = ov.src;
+      wrap.appendChild(img);
+    }
+    if (ov.text) {
+      wrap.appendChild(el('div', 'overlay-tekst ' + (ov.position || 'onder'), ov.text));
+    }
+    // Het dagoverzicht ververst zichzelf; die functies doorgeven aan de buitenste laag.
+    if (node._update) { wrap._update = node._update; }
+    if (node._pages) { wrap._pages = node._pages; }
+    return wrap;
+  }
+
   /* ---------- afspeellus ---------- */
 
   function clearLayer(layer) {
@@ -654,6 +673,7 @@
       if (rendered) { return; }
       rendered = true;
       if (!node) { finished = true; return schedule(3000); }  // kapot bestand: overslaan
+      if (item.overlay) { node = metOverlay(node, item.overlay); }
       // Hard: direct wisselen zonder overvloeien (instelling 'overgang' van de slideshow).
       show(node, sameItem(item, state.current) || item.transition === 'hard');
       state.current = item;

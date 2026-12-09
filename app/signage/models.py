@@ -719,6 +719,12 @@ class Slideshow(models.Model):
         choices=[(OVERGANG_CROSSFADE, "crossfade (zacht overvloeien)"), (OVERGANG_HARD, "hard (direct wisselen)")],
         help_text="Hoe een dia in beeld komt. Per dia kun je dit nog anders kiezen.",
     )
+    overlay = models.ForeignKey(
+        "MediaFile", verbose_name="overlay op alle dia's", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="overlay_slideshows", limit_choices_to={"kind": "image"},
+        help_text="Een PNG met transparantie (bijv. logo of rand) die over elke dia komt. Een dia met een eigen "
+                  "overlay gebruikt die.",
+    )
     notes = models.TextField("notities", blank=True)
     modified = models.DateTimeField("gewijzigd", auto_now=True)
 
@@ -744,6 +750,15 @@ class Dia(models.Model):
     duur = models.PositiveIntegerField(
         "seconden", null=True, blank=True, help_text="Leeg = standaard van de slideshow (of de tijdsduur van de content).",
     )
+    overlay = models.ForeignKey(
+        "MediaFile", verbose_name="overlay", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="overlay_dias", limit_choices_to={"kind": "image"},
+        help_text="PNG met transparantie die over deze dia komt (logo, rand, kader).",
+    )
+    TEKST_POSITIES = [("onder", "onder"), ("midden", "midden"), ("boven", "boven")]
+    overlay_tekst = models.CharField("tekst erover", max_length=200, blank=True,
+                                     help_text="Tekst die over de dia komt, bijv. 'Nog 2 plaatsen vrij!'.")
+    tekst_positie = models.CharField("plaats tekst", max_length=10, choices=TEKST_POSITIES, default="onder")
     overgang = models.CharField(
         "overgang", max_length=10, blank=True, default="",
         choices=[("", "standaard"), ("crossfade", "crossfade"), ("hard", "hard")],

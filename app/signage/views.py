@@ -93,6 +93,18 @@ def serialize_item(item, request):
     return data
 
 
+def _overlay_payload(dia, show, request):
+    """Optionele laag over een dia: PNG met transparantie en/of tekst. Leeg = geen 'overlay'-sleutel."""
+    beeld = dia.overlay or show.overlay
+    if not (beeld or dia.overlay_tekst):
+        return {}
+    return {"overlay": {
+        "src": request.build_absolute_uri(beeld.file.url) if beeld else "",
+        "text": dia.overlay_tekst,
+        "position": dia.tekst_positie,
+    }}
+
+
 def _dia_payload(parent, dia, request, nr):
     """Eén dia van een slideshow als gewoon item voor de player, met de planning van de slideshow."""
     show = parent.slideshow
@@ -117,6 +129,7 @@ def _dia_payload(parent, dia, request, nr):
     data.update({
         "id": f"s{parent.pk}-{dia.pk}-{nr}",
         "transition": dia.overgang or show.overgang,
+        **_overlay_payload(dia, show, request),
         "start": timezone.localtime(parent.start).isoformat() if parent.start else None,
         "end": timezone.localtime(parent.end).isoformat() if parent.end else None,
         "weekdays": parent.weekdays or "1234567",
@@ -134,7 +147,7 @@ def playlist_payload(items, request):
         if item.kind == ContentItem.KIND_SLIDESHOW:
             if not item.slideshow_id:
                 continue
-            for nr, dia in enumerate(item.slideshow.dias.select_related("media", "inhoud").all()):
+            for nr, dia in enumerate(item.slideshow.dias.select_related("media", "inhoud", "overlay").all()):
                 d = _dia_payload(item, dia, request, nr)
                 if d:
                     out.append(d)

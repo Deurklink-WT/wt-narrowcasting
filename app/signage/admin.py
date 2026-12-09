@@ -911,6 +911,11 @@ class UploadForm(AanSlideshowVelden):
         return files
 
 
+def _media_in_gebruik(m):
+    return (m.items.exists() or m.sjablonen.exists() or m.dias.exists()
+            or m.overlay_dias.exists() or m.overlay_slideshows.exists())
+
+
 @admin.register(MediaFile)
 class MediaFileAdmin(Strak):
     form = MediaFileForm
@@ -1070,13 +1075,13 @@ class MediaFileAdmin(Strak):
         super().save_model(request, obj, form, change)
 
     def delete_model(self, request, obj):
-        if obj.items.exists() or obj.sjablonen.exists():
+        if _media_in_gebruik(obj):
             self.message_user(request, f"'{obj}' wordt nog gebruikt en kan niet weg.", messages.ERROR)
             return
         super().delete_model(request, obj)
 
     def delete_queryset(self, request, queryset):
-        vrij = [m for m in queryset if not (m.items.exists() or m.sjablonen.exists())]
+        vrij = [m for m in queryset if not _media_in_gebruik(m)]
         bezet = queryset.count() - len(vrij)
         for m in vrij:
             m.delete()
@@ -1299,9 +1304,9 @@ admin.site.get_app_list = _app_list_met_agenda
 class DiaInline(admin.TabularInline):
     model = Dia
     extra = 1
-    fields = ["volgorde", "media", "inhoud", "duur", "overgang", "dia_voorbeeld"]
+    fields = ["volgorde", "media", "inhoud", "duur", "overgang", "overlay", "overlay_tekst", "tekst_positie", "dia_voorbeeld"]
     readonly_fields = ["dia_voorbeeld"]
-    autocomplete_fields = ["media"]
+    autocomplete_fields = ["media", "overlay"]
     classes = ["wt-dias"]
 
     @admin.display(description="")
@@ -1322,7 +1327,8 @@ class DiaInline(admin.TabularInline):
 class SlideshowAdmin(Strak):
     list_display = ["name", "aantal", "ingepland", "voorbeeld"]
     search_fields = ["name"]
-    fields = ["name", "standaard_duur", "overgang", "notes", "voorbeeld"]
+    fields = ["name", "standaard_duur", "overgang", "overlay", "notes", "voorbeeld"]
+    autocomplete_fields = ["overlay"]
     readonly_fields = ["voorbeeld"]
     inlines = [DiaInline]
 
