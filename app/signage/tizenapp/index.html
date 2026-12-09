@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Narrowcasting WT</title>
+<!-- Samsung-functies (o.a. schermbeveiliging uit). Bestaat alleen op het scherm zelf. -->
+<script src="$WEBAPIS/webapis/webapis.js"></script>
+<style id="wt-css"></style>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; cursor: none; }
+  #wt-wacht { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; color: #bbb; font: 32px/1.4 sans-serif; text-align: center; }
+  #wt-wacht small { font-size: 22px; color: #777; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div id="stage" class="portrait">
+  <div class="layer" id="layer-a"></div>
+  <div class="layer" id="layer-b"></div>
+  <div id="offline" title="Geen verbinding met de server"></div>
+</div>
+<div id="wt-wacht">Narrowcasting Wilminktheater<small id="wt-wacht-tekst">Opstarten…</small></div>
+<script src="instellingen.js"></script>
+<script src="loader.js"></script>
+</body>
+</html>

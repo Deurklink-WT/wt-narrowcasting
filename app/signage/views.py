@@ -1,5 +1,7 @@
+import base64
 import hashlib
 import json
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -13,14 +15,15 @@ from django.views.decorators.cache import never_cache
 from urllib.parse import urlparse
 
 from . import ov, rss, tizenpkg, videodraai, yesplan
-from .models import ContentItem, Screen, Sjabloon, Slideshow
+from .models import AlgemeenScherm, ContentItem, Screen, Sjabloon, Slideshow
 
 _HERE = Path(__file__).resolve().parent
 
 
 def _player_version():
     h = hashlib.sha1()
-    for rel in ("static/signage/player.js", "static/signage/player.css", "templates/signage/player.html"):
+    for rel in ("static/signage/player.js", "static/signage/player.css", "templates/signage/player.html",
+                "static/signage/player-buffer.js"):
         h.update((_HERE / rel).read_bytes())
     return h.hexdigest()[:12]
 
@@ -202,25 +205,72 @@ def player(request, key):
     )
 
 
+def _cors(resp):
+    """De Tizen-app draait niet op dit webadres maar vanaf het scherm zelf; die mag de API ook lezen."""
+    resp["Access-Control-Allow-Origin"] = "*"
+    return resp
+
+
+def _speler_info(request):
+    """Wat de player over zichzelf meldt: 'browser' of 'Tizen-app 1', plus de lokale buffer."""
+    app = request.GET.get("app", "")[:20]
+    if not app:
+        return "browser (geen lokale buffer)"
+    tekst = f"Tizen-app {app}"
+    buf = request.GET.get("buffer", "")
+    m = re.fullmatch(r"(\d+)/(\d+)/(\d+)", buf)
+    if m:
+        klaar, nodig, mb = (int(x) for x in m.groups())
+        tekst += f" · buffer {klaar} van {nodig} bestanden, {mb} MB"
+    elif buf:
+        tekst += f" · buffer: {buf[:80]}"
+    return tekst[:200]
+
+
+def algemeen_payload(screen, request):
+    """Het algemene scherm (terugvaller) voor dit scherm, zonder planning: dat bepaalt de player."""
+    inst = AlgemeenScherm.load()
+    item = None
+    if screen and screen.group_id and screen.group.algemeen_scherm_id:
+        item = screen.group.algemeen_scherm
+    elif inst.inhoud_id:
+        item = inst.inhoud
+    items = []
+    if item and item.is_active:
+        items = playlist_payload([item], request)
+        for d in items:
+            d["id"] = f"alg-{d['id']}"
+            d.update({"start": None, "end": None, "weekdays": "1234567", "time_from": None, "time_to": None})
+        if screen:
+            items = _draai_videos(items, screen, request)
+    return {
+        "items": items,
+        "bij_niets_gepland": inst.bij_niets_gepland,
+        "na_minuten_offline": inst.na_minuten_offline,
+    }
+
+
 @never_cache
 def api_playlist(request, key):
-    screen = Screen.objects.filter(key=key).first()
+    screen = Screen.objects.filter(key=key).select_related("group__algemeen_scherm").first()
     if not screen:
         raise Http404("Onbekend scherm")
     Screen.objects.filter(pk=screen.pk).update(
         last_seen=timezone.now(),
         last_ip=_client_ip(request),
         last_user_agent=request.META.get("HTTP_USER_AGENT", "")[:300],
+        speler_info=_speler_info(request),
     )
     items = items_for_screen(screen) if screen.is_active else []
-    return JsonResponse(
+    return _cors(JsonResponse(
         {
             "screen": _screen_payload(screen),
             "player_version": PLAYER_VERSION,
             "server_time": timezone.localtime().isoformat(),
             "items": _draai_videos(playlist_payload(items, request), screen, request),
+            "algemeen": algemeen_payload(screen, request) if screen.is_active else None,
         }
-    )
+    ))
 
 
 def _draai_videos(items, screen, request):
@@ -421,7 +471,7 @@ def api_dayoverview(request):
         screen = Screen.objects.filter(key=key).select_related("group").first()
         data = yesplan.filter_for_screen(data, screen)
     data = {**data, "events": yesplan.sort_by_zaal(data.get("events", []))}
-    return JsonResponse(data)
+    return _cors(JsonResponse(data))
 
 
 @staff_member_required
@@ -453,17 +503,86 @@ def _tizen_page(request, screen):
     return request.build_absolute_uri(f"/{screen.key}/")
 
 
+def _server_url(request):
+    return request.build_absolute_uri("/").rstrip("/")
+
+
 @never_cache
 def tizen_config(request, key):
-    """Beschrijving die de Samsung URL Launcher downloadt vóór het app-pakket."""
+    """Beschrijving die de Samsung URL Launcher downloadt vóór het app-pakket (Tizen-app met lokale buffer)."""
+    screen = get_object_or_404(Screen, key=key, is_active=True)
+    wgt = tizenpkg.build_app_wgt(_server_url(request), screen.key)
+    return HttpResponse(tizenpkg.sssp_config(len(wgt), tizenpkg.APP_VERSION), content_type="text/xml; charset=utf-8")
+
+
+@never_cache
+def tizen_wgt(request, key):
+    """De Tizen-app met lokale buffer. Download hem ook zelf voor installeren via USB."""
+    screen = get_object_or_404(Screen, key=key, is_active=True)
+    wgt = tizenpkg.build_app_wgt(_server_url(request), screen.key)
+    resp = HttpResponse(wgt, content_type="application/octet-stream")
+    if request.GET.get("download"):
+        resp["Content-Disposition"] = f'attachment; filename="{tizenpkg.WIDGET}.wgt"'
+    return resp
+
+
+@never_cache
+def tizen_eenvoudig_config(request, key):
+    """Oude, eenvoudige app: opent alleen de webpagina van de player (geen lokale buffer)."""
     screen = get_object_or_404(Screen, key=key, is_active=True)
     wgt = tizenpkg.build_wgt(_tizen_page(request, screen))
     return HttpResponse(tizenpkg.sssp_config(len(wgt)), content_type="text/xml; charset=utf-8")
 
 
 @never_cache
-def tizen_wgt(request, key):
-    """De app die de URL Launcher installeert. Die opent daarna de player-pagina."""
+def tizen_eenvoudig_wgt(request, key):
     screen = get_object_or_404(Screen, key=key, is_active=True)
     wgt = tizenpkg.build_wgt(_tizen_page(request, screen))
     return HttpResponse(wgt, content_type="application/octet-stream")
+
+
+def _data_uri(rel, mime):
+    return f"data:{mime};base64," + base64.b64encode((_HERE / "static/signage" / rel).read_bytes()).decode()
+
+
+def _app_css():
+    """player.css met de lettertypes erin, zodat de app ook zonder server in de huisstijl blijft."""
+    css = (_HERE / "static/signage/player.css").read_text(encoding="utf-8")
+    return re.sub(r'url\("(fonts/[^"]+\.woff2)"\)', lambda m: f'url("{_data_uri(m.group(1), "font/woff2")}")', css)
+
+
+_APP_BUNDLE = {}
+
+
+def _app_bundle():
+    """De player-code voor de Tizen-app. Eén keer per player-versie opgebouwd."""
+    if _APP_BUNDLE.get("version") != PLAYER_VERSION:
+        js = "\n;\n".join(
+            (_HERE / "static/signage" / f).read_text(encoding="utf-8") for f in ("player-buffer.js", "player.js")
+        )
+        _APP_BUNDLE.update({
+            "version": PLAYER_VERSION,
+            "css": _app_css(),
+            "js": js,
+            "logo": _data_uri("img/logo-wilminktheater.svg", "image/svg+xml"),
+        })
+    return _APP_BUNDLE
+
+
+@never_cache
+def api_app(request, key):
+    """Alles wat de Tizen-app nodig heeft om de player te starten. De app bewaart dit, zodat hij
+    na een herstart ook zonder server weer opstart."""
+    screen = get_object_or_404(Screen, key=key)
+    bundle = _app_bundle()
+    return _cors(JsonResponse({
+        "player_version": bundle["version"],
+        "css": bundle["css"],
+        "js": bundle["js"],
+        "config": {
+            "api": f"/api/player/{screen.key}/",
+            "screen": _screen_payload(screen),
+            "player_version": bundle["version"],
+            "logo": bundle["logo"],
+        },
+    }))

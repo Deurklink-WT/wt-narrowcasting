@@ -97,6 +97,16 @@ class ScreenGroup(models.Model):
         related_name="screen_groups",
         help_text="Het dagoverzicht op de schermen in deze groep toont alleen voorstellingen in deze zalen. Leeg = alle zalen.",
     )
+    algemeen_scherm = models.ForeignKey(
+        "ContentItem",
+        verbose_name="eigen algemeen scherm",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="algemeen_voor_groepen",
+        help_text="Wat deze schermen tonen als er niets gepland staat of de server lang weg is. "
+                  "Leeg = het algemene scherm uit 'Algemeen scherm'.",
+    )
 
     class Meta:
         verbose_name = "schermgroep"
@@ -183,6 +193,7 @@ class Screen(models.Model):
     identify_until = models.DateTimeField("testbeeld tot", null=True, blank=True, editable=False)
     power_state = models.CharField("laatst gestuurd", max_length=10, blank=True, editable=False)
     power_note = models.CharField("aan/uit-melding", max_length=255, blank=True, editable=False)
+    speler_info = models.CharField("speler en buffer", max_length=200, blank=True, editable=False)
 
     class Meta:
         verbose_name = "scherm"
@@ -762,3 +773,43 @@ class Dia(models.Model):
         super().clean()
         if bool(self.media_id) == bool(self.inhoud_id):
             raise ValidationError("Kies per dia óf een mediabestand óf content.")
+
+
+class AlgemeenScherm(models.Model):
+    """Eén rij: wat een scherm toont als er niets gepland staat of als de server lang onbereikbaar is."""
+
+    inhoud = models.ForeignKey(
+        ContentItem,
+        verbose_name="algemeen scherm",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        help_text="Bijvoorbeeld een slideshow in de huisstijl. Kies een item uit Planning; de planning van dat item "
+                  "zelf telt hier niet. Leeg = zwart scherm. Per schermgroep kun je een ander algemeen scherm kiezen.",
+    )
+    bij_niets_gepland = models.BooleanField(
+        "tonen als er niets gepland staat", default=True,
+        help_text="Uit = het scherm blijft dan zwart (of gaat uit, als 'automatisch aan/uit' aan staat).",
+    )
+    na_minuten_offline = models.PositiveIntegerField(
+        "tonen na zoveel minuten zonder server", default=30,
+        help_text="Is de server zo lang onbereikbaar, dan toont het scherm het algemene scherm in plaats van de "
+                  "laatst bekende planning (die kan dan verouderd zijn). 0 = nooit, gewoon doorspelen.",
+    )
+
+    class Meta:
+        verbose_name = "algemeen scherm"
+        verbose_name_plural = "algemeen scherm"
+
+    def __str__(self):
+        return "Algemeen scherm"
+
+    @classmethod
+    def load(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)

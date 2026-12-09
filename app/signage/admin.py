@@ -16,7 +16,7 @@ from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
 
 from .media import IMAGE_EXT, VIDEO_EXT
-from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
+from .models import WEEKDAY_CHOICES, AlgemeenScherm, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
 
 def _netwerk_adressen():
     """IPv4-adressen van de netwerkkaarten van deze computer (zonder 127.x). Leeg als het niet lukt."""
@@ -158,12 +158,14 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
     filter_horizontal = ["zalen"]
     list_filter = ["group", "location", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
-    readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note"]
+    readonly_fields = ["player_url", "tizen_app", "status", "last_seen", "last_ip", "last_user_agent", "speler_info",
+                       "power_note"]
     actions = ["reload_players", "testbeeld", "testbeeld_uit", "zet_aan", "zet_uit", "herstart"]
     fieldsets = [
         (None, {"fields": ["name", "location", "group", "orientation", "rotation", "is_active"]}),
         ("Agenda", {"fields": ["zalen"]}),
-        ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
+        ("Schermpagina", {"fields": ["key", "player_url", "tizen_app", "status", "last_seen", "last_ip",
+                                     "speler_info", "last_user_agent"]}),
         ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "auto_power", "brightness", "power_note", "notes"]}),
     ]
 
@@ -218,7 +220,7 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
         fs = super().get_fieldsets(request, obj)
         if obj:
             return fs
-        leeg = {"player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note"}
+        leeg = {"player_url", "tizen_app", "status", "last_seen", "last_ip", "last_user_agent", "speler_info", "power_note"}
         return [(n, {**o, "fields": [f for f in o["fields"] if f not in leeg]}) for n, o in fs]
 
     @admin.display(description="locatie · groep", ordering="location")
@@ -271,6 +273,19 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
                                         ((u,) for u in urls))
         url = self.request.build_absolute_uri(pad)
         return format_html('<a href="{0}" target="_blank"><code>{0}</code></a>', url)
+
+    @admin.display(description="Tizen-app (lokale buffer)")
+    def tizen_app(self, obj):
+        if not obj.pk:
+            return "Verschijnt na opslaan."
+        map_url = self.request.build_absolute_uri(reverse("tizen_config", args=[obj.key]))
+        wgt = reverse("tizen_wgt", args=[obj.key]) + "?download=1"
+        return format_html(
+            'URL Launcher: <code>{}</code><br>'
+            '<a href="{}">app downloaden voor USB</a> · '
+            '<small>speelt foto\'s en video\'s vanaf het scherm zelf af; zie README, "Tizen-app"</small>',
+            map_url, wgt,
+        )
 
     def get_form(self, request, obj=None, **kwargs):
         self.request = request
@@ -1262,9 +1277,30 @@ def _link(name, url):
             "admin_url": url, "add_url": None, "view_only": True}
 
 
+@admin.register(AlgemeenScherm)
+class AlgemeenSchermAdmin(Strak):
+    fields = ["inhoud", "bij_niets_gepland", "na_minuten_offline"]
+
+    def has_add_permission(self, request):
+        return super().has_add_permission(request) and not AlgemeenScherm.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        obj = AlgemeenScherm.load()
+        return HttpResponseRedirect(reverse("admin:signage_algemeenscherm_change", args=[obj.pk]))
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "inhoud":
+            kwargs["queryset"] = ContentItem.objects.filter(is_active=True).order_by("title")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+
 # Volgorde binnen het blok Narrowcasting
 # De route: Agenda (overzicht) › Planning (wat, waar, wanneer) › Slideshows › Media › Sjablonen, daarna de schermen.
-NARROWCASTING_VOLGORDE = ["Agenda", "ContentItem", "Slideshow", "MediaFile", "Sjabloon", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"]
+NARROWCASTING_VOLGORDE = ["Agenda", "ContentItem", "Slideshow", "MediaFile", "Sjabloon", "Screen", "ScreenGroup",
+                          "AlgemeenScherm", "RSSFeed", "OVSettings"]
 
 
 def _app_list_met_agenda(request, app_label=None):

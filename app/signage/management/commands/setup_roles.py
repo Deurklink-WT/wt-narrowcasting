@@ -5,12 +5,12 @@ from django.core.management.base import BaseCommand
 ROLES = {
     "Techniek": {
         "signage": ["screen", "screengroup", "contentitem", "yesplansettings", "yesplanzaal", "mediafile", "sjabloon",
-                    "rssfeed", "ovsettings"],
+                    "rssfeed", "ovsettings", "algemeenscherm"],
         "auth": ["user", "group"],
         "extra": ["manage_all_content"],
     },
     "Marketing": {
-        "signage": ["contentitem", "mediafile", "sjabloon", "rssfeed"],
+        "signage": ["contentitem", "mediafile", "sjabloon", "rssfeed", "algemeenscherm"],
         "view": ["screen", "screengroup", "yesplansettings", "yesplanzaal", "ovsettings"],
         "extra": ["manage_all_content"],
     },

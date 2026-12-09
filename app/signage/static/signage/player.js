@@ -5,12 +5,16 @@
  *   doorspeelt als de server even weg is.
  * - Controleert zelf de planning (datum, dagen, tijdvak), ook als hij offline is.
  * - Herlaadt zichzelf als er een nieuwe player-versie is of als beheer daarom vraagt.
+ * - Toont het algemene scherm als er niets gepland staat of de server te lang weg is.
+ * - In de Tizen-app (cfg.app): foto's en video's uit de lokale buffer (player-buffer.js).
  */
 (function () {
   'use strict';
 
   var cfg = JSON.parse(document.getElementById('player-config').textContent);
   var STORE = 'wtnc:' + (cfg.screen.key || 'voorbeeld') + ':';
+  var SERVER = cfg.server || '';          // leeg in de browser; het serveradres in de Tizen-app
+  var BUFFER = window.WTNC_BUFFER || null; // alleen in de Tizen-app
   var POLL_MS = 20 * 1000;
   var OVERVIEW_POLL_MS = 2 * 60 * 1000;
   var OFFLINE_WARN_MS = 5 * 60 * 1000;
@@ -111,6 +115,27 @@
     return out;
   }
 
+  /* ---------- algemeen scherm (terugvaller) ---------- */
+
+  function algemeen() { return (state.playlist && state.playlist.algemeen) || null; }
+
+  // Server al zo lang weg dat de bewaarde planning verouderd kan zijn?
+  function teLangOffline() {
+    var a = algemeen();
+    var min = a && a.na_minuten_offline;
+    return !!(min && Date.now() - state.lastOk > min * 60000);
+  }
+
+  // Wat er nu op het scherm hoort: de planning, of anders het algemene scherm.
+  function itemsNu() {
+    var a = algemeen();
+    var alg = (a && a.items) || [];
+    if (alg.length && teLangOffline()) { return alg; }
+    var items = playableItems();
+    if (!items.length && alg.length && a.bij_niets_gepland) { return alg; }
+    return items;
+  }
+
   /* ---------- schalen en draaien ---------- */
 
   function layout() {
@@ -140,18 +165,38 @@
 
   function logo() {
     var l = el('img', 'wt-logo');
-    l.src = '/static/signage/img/logo-wilminktheater.svg';
+    l.src = cfg.logo || '/static/signage/img/logo-wilminktheater.svg';
     l.alt = 'Wilminktheater Muziekcentrum Enschede';
     return l;
+  }
+
+  /* ---------- lokale buffer ---------- */
+
+  // Adres om af te spelen: het lokale bestand als het al op het scherm staat, anders de server.
+  function bron(src) {
+    return (BUFFER && src && BUFFER.lokaal(src)) || src;
+  }
+  // Speelde een lokaal bestand niet af, dan opnieuw laten downloaden.
+  function bronKapot(src, gebruikt) {
+    if (BUFFER && src && gebruikt !== src) { BUFFER.kapot(src); }
+  }
+
+  function alleBronnen() {
+    var p = state.playlist || {};
+    var items = (p.items || []).concat((p.algemeen && p.algemeen.items) || []);
+    var out = [];
+    for (var i = 0; i < items.length; i++) { if (items[i].src) { out.push(items[i].src); } }
+    return out;
   }
 
   /* ---------- weergave per soort ---------- */
 
   function renderImage(item, done) {
     var img = el('img', 'full');
+    var src = bron(item.src);
     img.onload = function () { done(img); };
-    img.onerror = function () { done(null); };
-    img.src = item.src;
+    img.onerror = function () { bronKapot(item.src, src); done(null); };
+    img.src = src;
   }
 
   function renderVideo(item, done, onEnded, single) {
@@ -173,7 +218,12 @@
       if (p && p.catch) { p.catch(function () { /* autoplay geweigerd */ }); }
       done(v);
     };
-    v.onerror = function () { clearTimeout(waakhond); if (!started) { started = true; done(null); } else { onEnded(); } };
+    var src = bron(item.src);
+    v.onerror = function () {
+      clearTimeout(waakhond);
+      bronKapot(item.src, src);
+      if (!started) { started = true; done(null); } else { onEnded(); }
+    };
     v.onended = function () { onEnded(); };
     // Vooraf gedraaid filmpje (scherm dat de player zelf draait): de draaiing van het podium
     // ongedaan maken, zodat Samsung's videolaag hem precies goed over het scherm legt.
@@ -187,7 +237,7 @@
       v.style.height = (zij ? bw : bh) + 'px';
       v.style.transform = 'translate(-50%, -50%) rotate(' + (-rot) + 'deg)';
     }
-    v.src = item.src;
+    v.src = src;
   }
 
   function renderWebpage(item, done) {
@@ -236,6 +286,7 @@
 
   function renderTemplate(item, done) {
     var t = item.template || {};
+    var fotoSrc = item.src ? bron(item.src) : '';
     var layout = t.layout || 'wayfinding';
     var root = el('div', 'wt tpl tpl-' + layout + ' kleur-' + (t.color || 'paars') + (t.bar === false ? ' zonder-balk' : ''));
     var photo = null;
@@ -268,7 +319,7 @@
     }
     function addPhoto(parent, cls) {
       photo = el('div', cls || 'tpl-photo');
-      if (item.src) { photo.style.backgroundImage = 'url("' + item.src.replace(/"/g, '%22') + '")'; }
+      if (item.src) { photo.style.backgroundImage = 'url("' + fotoSrc.replace(/"/g, '%22') + '")'; }
       parent.appendChild(photo);
       return photo;
     }
@@ -315,8 +366,9 @@
     if (t.bar !== false) { root.appendChild(el('div', 'wt-bar')); }
     if (item.src) {
       var pre = new Image();
-      pre.onload = pre.onerror = function () { done(root); };
-      pre.src = item.src;
+      pre.onload = function () { done(root); };
+      pre.onerror = function () { bronKapot(item.src, fotoSrc); done(root); };
+      pre.src = fotoSrc;
     } else { done(root); }
   }
 
@@ -622,7 +674,7 @@
 
   function next() {
     clearTimeout(state.timer);
-    var items = playableItems();
+    var items = itemsNu();
     if (!items.length) {
       if (state.current) { show(el('div')); state.current = null; }
       return schedule(10000);
@@ -691,14 +743,15 @@
   /* ---------- verversen ---------- */
 
   function needsOverview() {
-    var items = (state.playlist && state.playlist.items) || [];
+    var a = algemeen();
+    var items = ((state.playlist && state.playlist.items) || []).concat((a && a.items) || []);
     for (var i = 0; i < items.length; i++) { if (items[i].kind === 'dayoverview') { return true; } }
     return false;
   }
 
   function refreshOverview() {
     if (!needsOverview()) { return; }
-    getJSON('/api/dagoverzicht/' + (cfg.screen.key ? '?scherm=' + encodeURIComponent(cfg.screen.key) : ''), function (data) {
+    getJSON(SERVER + '/api/dagoverzicht/' + (cfg.screen.key ? '?scherm=' + encodeURIComponent(cfg.screen.key) : ''), function (data) {
       state.overview = data;
       save('overview', data);
     });
@@ -882,8 +935,17 @@
     tick();
   }
 
+  // Echte schermen melden bij het ophalen wat voor player ze zijn en hoe vol de buffer is (zie beheer).
+  function playlistUrl() {
+    var url = SERVER + cfg.api;
+    if (!cfg.screen.key || cfg.preview) { return url; }
+    url += (url.indexOf('?') === -1 ? '?' : '&') + 'app=' + encodeURIComponent(cfg.app || '');
+    if (BUFFER) { url += '&buffer=' + encodeURIComponent(BUFFER.status()); }
+    return url;
+  }
+
   function refreshPlaylist(first) {
-    getJSON(cfg.api, function (data) {
+    getJSON(playlistUrl(), function (data) {
       markOnline(true);
       if (data.player_version && data.player_version !== cfg.player_version) { return window.location.reload(); }
       if (data.screen && cfg.screen.reload_token && data.screen.reload_token !== cfg.screen.reload_token) {
@@ -897,6 +959,7 @@
       save('playlist', data);
       if (oldOrientation !== state.screen.orientation + '/' + state.screen.rotation) { layout(); }
       if (first) { refreshOverview(); }
+      if (BUFFER) { BUFFER.bijwerken(alleBronnen()); }
     }, function (status) {
       if (status === 404) { /* scherm verwijderd: laatste playlist laten staan */ }
       markOnline(false);
@@ -907,6 +970,7 @@
 
   layout();
   showIdentify(cfg.screen.identify);
+  if (BUFFER && state.playlist) { BUFFER.bijwerken(alleBronnen()); }
   refreshPlaylist(true);
   setInterval(refreshPlaylist, POLL_MS);
   setInterval(refreshOverview, OVERVIEW_POLL_MS);

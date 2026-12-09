@@ -21,8 +21,11 @@ Geen licentiekosten: alles draait op onze eigen server, de schermen openen gewoo
 - **Automatisch aan/uit**: vink bij een scherm *automatisch aan/uit* aan. Staat er niets gepland, dan gaat het
   scherm uit (via MDC); drie minuten voor het volgende item gaat het weer aan.
 
-Nog niet in deze versie (staat op de lijst):
-meer sjablonen, Tizen-app (.wgt) voor als URL Launcher niet genoeg is.
+- **Algemeen scherm**: Beheer → **Algemeen scherm**. Kies wat een scherm toont als er niets gepland staat,
+  of als de server langer dan een in te stellen tijd (standaard 30 minuten) onbereikbaar is. Per schermgroep
+  kun je een ander algemeen scherm kiezen. Zie "Algemeen scherm" hieronder.
+
+Nog niet in deze versie (staat op de lijst): meer sjablonen.
 
 ---
 
@@ -109,10 +112,60 @@ Het scherm moet in hetzelfde netwerk zitten als de server.
    (Menu → Onscreen Display → Rotation). Lukt dat niet met URL Launcher, zet dan in beheer
    bij het scherm *beeld draaien* op 90°.
 
-De menunamen verschillen per model en firmware. Als het scherm geen gewone webpagina accepteert
-maar om een "web app" vraagt, maken we in een volgende stap het kleine Tizen-appje (.wgt) dat de player opent.
+De menunamen verschillen per model en firmware.
 
 Tip: geef het scherm een vast IP-adres (in de router/DHCP) en noteer het in beheer bij het scherm.
+
+### Tizen-app met lokale buffer (aanbevolen)
+
+Met alleen het webadres haalt het scherm foto's en video's steeds opnieuw bij de server op. Met de
+**Tizen-app** downloadt het scherm elk bestand één keer naar zijn eigen opslag en speelt het daarna lokaal af.
+Dat scheelt bijna al het netwerkverkeer, en het scherm speelt door als de server of het netwerk weg is,
+ook na uit- en aanzetten.
+
+**Installeren via URL Launcher (zo werkt het op de QB24C en QB43C):**
+
+1. Zorg dat het scherm in beheer bestaat. Bij het scherm staat onder *Schermpagina* het adres bij
+   **Tizen-app (lokale buffer)**, bijvoorbeeld `http://10.0.1.210/tizen/artiesteningang/`.
+2. Op het scherm: **Home → URL Launcher-instellingen** (of *App Management*) → **Webapp-adres** /
+   **Install Web App**, en vul dat adres in, mét `/tizen/` erin en de schuine streep aan het eind.
+3. Het scherm downloadt de app (`sssp_config.xml` + `sssp_dl.wgt`) en start hem. Je ziet eerst kort
+   "Narrowcasting Wilminktheater – Verbinden met …", daarna de planning.
+4. In beheer zie je bij het scherm onder **speler en buffer** bijvoorbeeld
+   "Tizen-app 10 · buffer 4 van 4 bestanden, 230 MB". Staat er "browser", dan draait het scherm nog
+   het gewone webadres.
+
+**Goed om te weten**
+
+- Nieuwe player-versies komen vanzelf binnen; de app zelf hoef je niet opnieuw te installeren. Alleen als de
+  app zelf verandert, verhogen we het versienummer en installeert URL Launcher hem bij de volgende start opnieuw.
+- Een nieuw of gewijzigd bestand speelt de eerste ronde nog vanaf de server, intussen downloadt het scherm het
+  op de achtergrond (één bestand tegelijk). Daarna komt het uit de buffer.
+- Bestanden die niet meer gepland staan, ruimt het scherm na zes uur zelf op. De buffer is begrensd op 3 GB.
+- Werkt de app op een scherm niet goed, dan is de oude, eenvoudige app (die alleen de webpagina opent) er nog:
+  `http://10.0.1.210/tizen/artiesteningang/eenvoudig/`. Of vul gewoon weer het gewone webadres in.
+- **Via USB** (scherm zonder netwerk naar de server tijdens installeren): maak op een USB-stick een map `SSSP`,
+  zet daarin `sssp_config.xml` (van `…/tizen/<schermcode>/sssp_config.xml`) en `sssp_dl.wgt` (link
+  *app downloaden voor USB* bij het scherm) en kies op het scherm **URL Launcher → Install from USB device**.
+  Samsung noemt dit alleen voor oudere Tizen-versies; op de QBC-modellen (Tizen 7) is de URL Launcher-route
+  de zekere.
+- Het serveradres zit in de app. Krijgt de server een ander adres, installeer de app dan opnieuw vanaf het
+  nieuwe adres.
+
+### Algemeen scherm
+
+Beheer → **Algemeen scherm**:
+
+- **Algemeen scherm**: een item uit Planning, bijvoorbeeld een slideshow in de huisstijl. De eigen planning
+  van dat item telt hier niet; het hoeft ook nergens ingepland te staan.
+- **Tonen als er niets gepland staat**: in plaats van een zwart scherm. (Met *automatisch aan/uit* gaat het
+  scherm dan nog steeds uit.)
+- **Tonen na zoveel minuten zonder server**: daarna toont het scherm het algemene scherm in plaats van de
+  laatst bekende planning, die dan verouderd kan zijn. 0 = nooit, gewoon doorspelen.
+
+Bij een schermgroep kun je onder **eigen algemeen scherm** iets anders kiezen, bijvoorbeeld de menukaart bij de bar.
+Het algemene scherm werkt met de Tizen-app en met het gewone webadres. Met de Tizen-app staan ook de bestanden
+van het algemene scherm in de buffer, zodat het ook zonder server te zien is.
 
 ---
 
