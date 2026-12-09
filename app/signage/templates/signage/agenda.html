@@ -39,7 +39,10 @@
     <div class="agenda-modal-box" role="dialog" aria-modal="true" aria-label="Planning">
       <div class="agenda-modal-head">
         <span class="agenda-modal-title">Planning</span>
-        <button type="button" class="agenda-modal-close" aria-label="Sluiten">×</button>
+        <span class="agenda-modal-acties">
+          {% if can_delete %}<button type="button" class="agenda-modal-delete" hidden>Verwijderen</button>{% endif %}
+          <button type="button" class="agenda-modal-close" aria-label="Sluiten">×</button>
+        </span>
       </div>
       <iframe id="agenda-frame" title="Formulier"></iframe>
     </div>
@@ -195,6 +198,7 @@
   }
   function closeForm(saved) {
     modal.hidden = true;
+    if (deleteBtn) { deleteBtn.hidden = true; }
     frame.src = 'about:blank';
     document.body.style.overflow = '';
     cal.unselect();
@@ -206,9 +210,20 @@
     if (!doc || !doc.location || doc.location.href === 'about:blank') { return; }
     // Na opslaan of verwijderen toont Django een 'popup-antwoord': dan sluiten en de agenda verversen.
     if (doc.getElementById('django-admin-popup-response-constants')) { closeForm(true); return; }
+    // Verwijderen-knop alleen bij een bestaand item (Django verbergt 'verwijderen' in een popup).
+    if (deleteBtn) { deleteBtn.hidden = !/\/signage\/contentitem\/\d+\/change\/$/.test(doc.location.pathname); }
     var h1 = doc.querySelector('#content h1');
     if (h1) { var t = h1.textContent.trim(); modalTitle.textContent = t.charAt(0).toUpperCase() + t.slice(1); }
   });
+  var deleteBtn = modal.querySelector('.agenda-modal-delete');
+  if (deleteBtn) {
+    deleteBtn.addEventListener('click', function () {
+      // Naar Django's eigen bevestigingspagina; na 'Ja, ik weet het zeker' sluit het venster vanzelf.
+      var pad = frame.contentDocument.location.pathname.replace(/change\/$/, 'delete/');
+      deleteBtn.hidden = true;
+      frame.src = pad + '?_popup=1';
+    });
+  }
   modal.querySelector('.agenda-modal-close').addEventListener('click', function () { closeForm(false); });
   modal.addEventListener('click', function (e) { if (e.target === modal) { closeForm(false); } });
 

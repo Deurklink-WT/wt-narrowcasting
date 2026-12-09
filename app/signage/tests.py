@@ -839,3 +839,17 @@ class TijdblokkenTests(TestCase):
         ]
         blokken = blocks_from_schedule(entries)
         self.assertEqual([(b["start_text"], b["end_text"]) for b in blokken], [("10:30", "12:30"), ("14:00", "16:00")])
+
+
+class AgendaVerwijderenTests(TestCase):
+    def test_knop_en_verwijderen_vanuit_popup(self):
+        from django.contrib.auth.models import User
+
+        self.client.force_login(User.objects.create_superuser("v", "", "v"))
+        self.assertContains(self.client.get("/beheer/agenda/"), "agenda-modal-delete")
+        item = ContentItem.objects.create(title="Weg ermee", kind="image")
+        url = f"/beheer/signage/contentitem/{item.pk}/delete/?_popup=1"
+        self.assertEqual(self.client.get(url).status_code, 200)
+        r = self.client.post(url, {"post": "yes", "_popup": "1"})
+        self.assertContains(r, "django-admin-popup-response-constants")
+        self.assertFalse(ContentItem.objects.filter(pk=item.pk).exists())

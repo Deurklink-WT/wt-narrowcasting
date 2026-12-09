@@ -147,6 +147,7 @@ def agenda(request):
         "zalen": sorted(YesplanZaal.objects.filter(is_active=True), key=lambda z: z.sort_key()),
         "add_url": reverse("admin:signage_contentitem_add"),
         "can_add": request.user.has_perm("signage.add_contentitem"),
+        "can_delete": request.user.has_perm("signage.delete_contentitem"),
         "wayfinding_id": _wayfinding_id(),
     }
     return render(request, "signage/agenda.html", context)

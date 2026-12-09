@@ -84,6 +84,11 @@
   background: #691e7c; color: #fff;
 }
 .agenda-modal-title { font-weight: 700; font-size: 17px; }
+.agenda-modal-acties { display: flex; align-items: center; gap: 14px; }
+.agenda-modal-delete {
+  background: #ba2121; color: #fff; border: 0; border-radius: 4px; padding: 6px 12px; font-weight: 600; cursor: pointer;
+}
+.agenda-modal-delete:hover { background: #a41515; }
 .agenda-modal-close { background: none; border: 0; color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
 #agenda-frame { flex: 1; width: 100%; border: 0; }
 
