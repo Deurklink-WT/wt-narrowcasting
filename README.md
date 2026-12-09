@@ -11,7 +11,7 @@ Geen licentiekosten: alles draait op onze eigen server, de schermen openen gewoo
 - **Planning** per item: schermgroepen of losse schermen, van/tot datum, dagen van de week en dagelijks tijdvak.
 - **Dagoverzicht uit Yesplan**: wat speelt waar, zaal open, aanvang, einde pauze, einde.
   Staat in **demo-modus** met voorbeelddata tot de Yesplan-sleutel is ingevuld.
-- **Player per scherm** (`/player/<code>/`), staand en liggend. Speelt door als de server even weg is,
+- **Player per scherm** (`/<schermcode>`, bijv. `/artiesteningang`), staand en liggend. Speelt door als de server even weg is,
   ververst zichzelf elke minuut en meldt zich bij de server (online/offline zichtbaar in beheer).
 - **Op afstand verversen**: actie "Player opnieuw laden" bij Schermen.
 - **Rollen**: Techniek, Marketing, Horeca, Publieksservice. Horeca en Publieksservice zien en vullen alleen
@@ -55,8 +55,8 @@ gebruikersnaam en wachtwoord voor je eigen beheeraccount. Aan het eind staan de 
 **3. Openen**
 
 - Beheer: `http://10.0.1.210/beheer/`
-- Player artiesteningang (staand): `http://10.0.1.210/player/artiesteningang/`
-- Player testscherm (liggend): `http://10.0.1.210/player/testscherm/`
+- Player artiesteningang (staand): `http://10.0.1.210/artiesteningang`
+- Player testscherm (liggend): `http://10.0.1.210/testscherm`
 
 Je kunt de player-adressen ook gewoon op je laptop openen om te kijken.
 
@@ -76,6 +76,8 @@ Tips voor bestanden:
 - Webpagina's: sommige sites weigeren het om in een ander scherm getoond te worden; die blijven dan leeg.
 
 **Een nieuw scherm**: Beheer → Schermen → *scherm toevoegen*. Na opslaan staat het player-adres in het scherm.
+Dat is kort: het serveradres plus de schermcode, bijv. `http://10.0.1.210/artiesteningang`. Houd de schermcode kort, dan typ je hem
+makkelijk met de afstandsbediening. Het oude adres `/player/<schermcode>/` blijft ook werken.
 
 **Gebruikers**: Beheer → Gebruikers → *toevoegen*. Vink *Stafstatus* aan (anders kan iemand niet inloggen)
 en zet de persoon in één groep: Techniek, Marketing, Horeca of Publieksservice.
@@ -90,7 +92,7 @@ Het scherm moet in hetzelfde netwerk zitten als de server.
 1. Afstandsbediening: **Menu → Systeem → Spelen via** (Play via) → kies **URL Launcher**
    (op nieuwere modellen heet dit soms **Custom App**).
 2. Ga naar **Home → URL Launcher** (of *App Management*) en vul het player-adres in,
-   bijvoorbeeld `http://10.0.1.210/player/artiesteningang/`.
+   bijvoorbeeld `http://10.0.1.210/artiesteningang`.
 3. Staand ophangen: zet de beeldrotatie in het scherm-menu op staand
    (Menu → Onscreen Display → Rotation). Lukt dat niet met URL Launcher, zet dan in beheer
    bij het scherm *beeld draaien* op 90°.

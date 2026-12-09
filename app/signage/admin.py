@@ -186,13 +186,13 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
     def verbinding(self, obj):
         gezien = timezone.localtime(obj.last_seen).strftime("%d-%m %H:%M") if obj.last_seen else ""
         return format_html('{}<br><small title="{}">{}</small> · <a href="{}" target="_blank">openen</a>',
-                           self.status(obj), obj.last_ip or "", gezien, reverse("player", args=[obj.key]))
+                           self.status(obj), obj.last_ip or "", gezien, reverse("player_kort", args=[obj.key]))
 
     @admin.display(description="webadres (URL Launcher)")
     def player_url(self, obj):
         if not obj.pk:
             return "Verschijnt na opslaan."
-        url = self.request.build_absolute_uri(reverse("player", args=[obj.key]))
+        url = self.request.build_absolute_uri(reverse("player_kort", args=[obj.key]))
         return format_html('<a href="{0}" target="_blank"><code>{0}</code></a>', url)
 
     def get_form(self, request, obj=None, **kwargs):

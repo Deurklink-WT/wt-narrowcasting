@@ -111,6 +111,21 @@ class PlaylistTests(TestCase):
         self.assertEqual(self.client.get(f"/player/{self.screen.key}/").status_code, 200)
         self.assertEqual(self.client.get("/player/bestaat-niet/").status_code, 404)
 
+    def test_kort_adres(self):
+        self.assertEqual(self.client.get(f"/{self.screen.key}/").status_code, 200)
+        # Zonder slash stuurt Django door naar het adres met slash
+        self.assertRedirects(self.client.get(f"/{self.screen.key}"), f"/{self.screen.key}/", status_code=301)
+        self.assertEqual(self.client.get("/bestaat-niet/").status_code, 404)
+        # Beheer blijft gewoon werken
+        self.assertEqual(self.client.get("/beheer").status_code, 301)
+
+    def test_gereserveerde_code(self):
+        from django.core.exceptions import ValidationError
+        s = Screen(name="Beheer", key="beheer")
+        with self.assertRaises(ValidationError):
+            s.full_clean()
+        self.assertEqual(Screen.objects.create(name="Beheer").key, "beheer-scherm")
+
     def test_key_generated(self):
         s = Screen.objects.create(name="Foyer 1")
         self.assertEqual(s.key, "foyer-1-2")

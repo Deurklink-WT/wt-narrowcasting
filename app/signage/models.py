@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import timedelta
 
 from django.contrib.auth.models import Group
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from django.utils.text import slugify
@@ -105,6 +106,10 @@ def _new_key():
     return secrets.token_hex(4)
 
 
+# Woorden die al een eigen pagina hebben en dus geen schermcode mogen zijn
+GERESERVEERDE_CODES = {"beheer", "beheer-hulp", "player", "api", "voorbeeld", "gezond", "static", "media"}
+
+
 class Screen(models.Model):
     name = models.CharField("naam", max_length=100)
     key = models.SlugField(
@@ -167,9 +172,16 @@ class Screen(models.Model):
     def __str__(self):
         return self.name
 
+    def clean(self):
+        super().clean()
+        if self.key in GERESERVEERDE_CODES:
+            raise ValidationError({"key": f"'{self.key}' is al in gebruik door het systeem. Kies een andere schermcode."})
+
     def save(self, *args, **kwargs):
         if not self.key:
             base = slugify(self.name) or "scherm"
+            if base in GERESERVEERDE_CODES:
+                base = f"{base}-scherm"
             key = base
             n = 2
             while Screen.objects.filter(key=key).exclude(pk=self.pk).exists():

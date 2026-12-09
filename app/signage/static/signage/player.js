@@ -595,7 +595,7 @@
       stage.appendChild(identifyEl);
     }
     var rows = [
-      ['Webadres', '/player/' + info.key + '/'],
+      ['Webadres', '/' + info.key],
       ['Schermgroep', info.group || '–'],
       ['Locatie', info.location || '–'],
       ['Stand', info.orientation],
