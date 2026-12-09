@@ -1,5 +1,27 @@
 {% extends "admin/change_list.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'signage/admin-media-raster.css' %}">{% endblock %}
 {% block object-tools-items %}
+<li><a href="#" id="wt-weergave" class="wt-weergave">Rasterweergave</a></li>
 {% if has_add_permission %}<li><a href="{% url 'admin:signage_mediafile_upload' %}">Meerdere bestanden uploaden</a></li>{% endif %}
 {{ block.super }}
+{% endblock %}
+{% block footer %}{{ block.super }}
+<script>
+(function () {
+  // Wisselen tussen lijst en raster (miniaturen naast elkaar); de keuze wordt onthouden.
+  var cl = document.getElementById('changelist');
+  var knop = document.getElementById('wt-weergave');
+  if (!cl || !knop) { return; }
+  function zet(raster) {
+    cl.classList.toggle('wt-raster', raster);
+    knop.textContent = raster ? 'Lijstweergave' : 'Rasterweergave';
+    try { localStorage.setItem('wt-media-weergave', raster ? 'raster' : 'lijst'); } catch (e) {}
+  }
+  var bewaard = 'lijst';
+  try { bewaard = localStorage.getItem('wt-media-weergave') || 'lijst'; } catch (e) {}
+  zet(bewaard === 'raster');
+  knop.addEventListener('click', function (e) { e.preventDefault(); zet(!cl.classList.contains('wt-raster')); });
+})();
+</script>
 {% endblock %}
