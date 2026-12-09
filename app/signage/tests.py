@@ -281,7 +281,7 @@ class MDCTests(TestCase):
         self.assertEqual([a["app_label"] for a in apps], ["signage", "yesplan", "auth"])
         self.assertEqual([m["object_name"] for m in apps[1]["models"]], ["YesplanSettings", "YesplanZaal"])
         narrowcasting = [m["object_name"] for m in apps[0]["models"]]
-        self.assertEqual(narrowcasting, ["Agenda", "ContentItem", "Slideshow", "MediaFile", "Sjabloon", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"])
+        self.assertEqual(narrowcasting, ["Agenda", "ContentItem", "Slideshow", "MediaFile", "Sjabloon", "Screen", "ScreenGroup", "AlgemeenScherm", "RSSFeed", "OVSettings"])
 
 
 class AgendaVerplaatsTests(TestCase):
@@ -699,8 +699,9 @@ class StroomTests(TestCase):
 
 
 class TizenConfigTests(TestCase):
-    def test_url_launcher_krijgt_een_app(self):
+    def test_url_launcher_krijgt_app_met_buffer(self):
         import io
+        import json
         import zipfile
 
         Screen.objects.create(name="Artiesteningang")
@@ -709,12 +710,98 @@ class TizenConfigTests(TestCase):
         self.assertEqual(xml.status_code, 200)
         self.assertIn(b"<webtype>tizen</webtype>", xml.content)
         self.assertIn(b"<widgetname>sssp_dl</widgetname>", xml.content)
+        self.assertIn(b"<ver>10</ver>", xml.content)
         self.assertIn(f"<size>{len(wgt.content)}</size>".encode(), xml.content)
         self.assertEqual(wgt.status_code, 200)
         with zipfile.ZipFile(io.BytesIO(wgt.content)) as zf:
+            self.assertEqual(sorted(zf.namelist()),
+                             ["config.xml", "icon.png", "index.html", "instellingen.js", "loader.js"])
+            config = zf.read("config.xml").decode()
+            for recht in ("internet", "download", "filesystem.read", "filesystem.write"):
+                self.assertIn(f"http://tizen.org/privilege/{recht}", config)
+            inst = zf.read("instellingen.js").decode()
+            data = json.loads(inst.split("=", 1)[1].strip().rstrip(";"))
+            self.assertEqual(data, {"server": "http://testserver", "scherm": "artiesteningang", "versie": "10"})
+        self.assertEqual(self.client.get("/tizen/onbekend/sssp_dl.wgt").status_code, 404)
+        dl = self.client.get("/tizen/artiesteningang/sssp_dl.wgt?download=1")
+        self.assertIn("attachment", dl["Content-Disposition"])
+
+    def test_eenvoudige_app_blijft_beschikbaar(self):
+        import io
+        import zipfile
+
+        Screen.objects.create(name="Artiesteningang")
+        xml = self.client.get("/tizen/artiesteningang/eenvoudig/sssp_config.xml")
+        wgt = self.client.get("/tizen/artiesteningang/eenvoudig/sssp_dl.wgt")
+        self.assertIn(b"<ver>2</ver>", xml.content)
+        self.assertIn(f"<size>{len(wgt.content)}</size>".encode(), xml.content)
+        with zipfile.ZipFile(io.BytesIO(wgt.content)) as zf:
             self.assertEqual(sorted(zf.namelist()), ["config.xml", "icon.png", "index.html"])
             self.assertIn(b"http://testserver/artiesteningang/", zf.read("index.html"))
-        self.assertEqual(self.client.get("/tizen/onbekend/sssp_dl.wgt").status_code, 404)
+
+    def test_app_haalt_player_op(self):
+        Screen.objects.create(name="Artiesteningang")
+        r = self.client.get("/api/app/artiesteningang/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Access-Control-Allow-Origin"], "*")
+        data = r.json()
+        self.assertIn("WTNC_BUFFER", data["js"])
+        self.assertIn("function refreshPlaylist", data["js"])
+        self.assertIn("data:font/woff2;base64,", data["css"])
+        self.assertNotIn('url("fonts/', data["css"])
+        self.assertTrue(data["config"]["logo"].startswith("data:image/svg+xml;base64,"))
+        self.assertEqual(data["config"]["api"], "/api/player/artiesteningang/")
+        self.assertEqual(data["player_version"], data["config"]["player_version"])
+        self.assertEqual(self.client.get("/api/app/onbekend/").status_code, 404)
+
+
+class AlgemeenSchermTests(TestCase):
+    def setUp(self):
+        from .models import AlgemeenScherm
+
+        self.groep = ScreenGroup.objects.create(name="Foyer")
+        self.screen = Screen.objects.create(name="Foyer 1", group=self.groep)
+        self.algemeen = ContentItem.objects.create(
+            title="Huisstijl", kind=ContentItem.KIND_WEBPAGE, url="https://www.wilminktheater.nl",
+            # eigen planning van het item telt niet voor het algemene scherm
+            end=timezone.now() - timedelta(days=1),
+        )
+        inst = AlgemeenScherm.load()
+        inst.inhoud = self.algemeen
+        inst.na_minuten_offline = 45
+        inst.save()
+
+    def test_algemeen_scherm_gaat_mee_met_de_planning(self):
+        r = self.client.get("/api/player/foyer-1/")
+        self.assertEqual(r["Access-Control-Allow-Origin"], "*")
+        alg = r.json()["algemeen"]
+        self.assertEqual(alg["na_minuten_offline"], 45)
+        self.assertTrue(alg["bij_niets_gepland"])
+        self.assertEqual(len(alg["items"]), 1)
+        item = alg["items"][0]
+        self.assertEqual(item["id"], f"alg-{self.algemeen.pk}")
+        self.assertIsNone(item["end"])
+        self.assertEqual(item["url"], "https://www.wilminktheater.nl")
+
+    def test_schermgroep_kan_eigen_algemeen_scherm_hebben(self):
+        eigen = ContentItem.objects.create(title="Bar", kind=ContentItem.KIND_WEBPAGE, url="https://example.org")
+        self.groep.algemeen_scherm = eigen
+        self.groep.save()
+        alg = self.client.get("/api/player/foyer-1/").json()["algemeen"]
+        self.assertEqual([i["title"] for i in alg["items"]], ["Bar"])
+
+    def test_uitgezet_item_geeft_geen_algemeen_scherm(self):
+        self.algemeen.is_active = False
+        self.algemeen.save()
+        self.assertEqual(self.client.get("/api/player/foyer-1/").json()["algemeen"]["items"], [])
+
+    def test_player_meldt_soort_en_buffer(self):
+        self.client.get("/api/player/foyer-1/")
+        self.screen.refresh_from_db()
+        self.assertEqual(self.screen.speler_info, "browser (geen lokale buffer)")
+        self.client.get("/api/player/foyer-1/?app=10&buffer=3/4/120")
+        self.screen.refresh_from_db()
+        self.assertEqual(self.screen.speler_info, "Tizen-app 10 · buffer 3 van 4 bestanden, 120 MB")
 
 
 class ZaalVolgordeTests(TestCase):

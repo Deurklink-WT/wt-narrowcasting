@@ -37,7 +37,7 @@ def serve(request, path, document_root=None):
     if not m or (not m.group(1) and not m.group(2)):
         resp = FileResponse(open(full, "rb"), content_type=ctype)
         resp["Accept-Ranges"] = "bytes"
-        return resp
+        return _koppen(resp)
     if m.group(1):
         start = int(m.group(1))
         end = int(m.group(2)) if m.group(2) else size - 1
@@ -54,4 +54,11 @@ def serve(request, path, document_root=None):
     resp["Content-Length"] = str(length)
     resp["Content-Range"] = f"bytes {start}-{end}/{size}"
     resp["Accept-Ranges"] = "bytes"
+    return _koppen(resp)
+
+
+def _koppen(resp):
+    """Zelfde als nginx op de server: lang bewaren (namen zijn uniek) en de Tizen-app mag ze ophalen."""
+    resp["Cache-Control"] = "public, max-age=31536000, immutable"
+    resp["Access-Control-Allow-Origin"] = "*"
     return resp
