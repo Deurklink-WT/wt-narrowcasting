@@ -1141,7 +1141,7 @@ admin.site.get_app_list = _app_list_met_agenda
 class DiaInline(admin.TabularInline):
     model = Dia
     extra = 1
-    fields = ["volgorde", "media", "inhoud", "duur", "dia_voorbeeld"]
+    fields = ["volgorde", "media", "inhoud", "duur", "overgang", "dia_voorbeeld"]
     readonly_fields = ["dia_voorbeeld"]
     autocomplete_fields = ["media"]
     classes = ["wt-dias"]

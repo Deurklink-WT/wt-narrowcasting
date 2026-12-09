@@ -116,7 +116,7 @@ def _dia_payload(parent, dia, request, nr):
         }
     data.update({
         "id": f"s{parent.pk}-{dia.pk}-{nr}",
-        "transition": show.overgang,
+        "transition": dia.overgang or show.overgang,
         "start": timezone.localtime(parent.start).isoformat() if parent.start else None,
         "end": timezone.localtime(parent.end).isoformat() if parent.end else None,
         "weekdays": parent.weekdays or "1234567",

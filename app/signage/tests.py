@@ -772,6 +772,11 @@ class SlideshowMenuTests(TestCase):
         self.show.save()
         items = self.client.get("/api/player/ai/").json()["items"]
         self.assertEqual({i["transition"] for i in items}, {"hard"})
+        dia = self.show.dias.get(volgorde=20)
+        dia.overgang = "crossfade"
+        dia.save()
+        items = self.client.get("/api/player/ai/").json()["items"]
+        self.assertEqual([i["transition"] for i in items], ["hard", "crossfade"])
 
     def test_dia_moet_een_keuze_hebben(self):
         from django.core.exceptions import ValidationError

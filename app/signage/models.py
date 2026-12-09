@@ -675,9 +675,9 @@ class Slideshow(models.Model):
     OVERGANG_CROSSFADE = "crossfade"
     OVERGANG_HARD = "hard"
     overgang = models.CharField(
-        "overgang", max_length=10, default=OVERGANG_CROSSFADE,
+        "standaard overgang", max_length=10, default=OVERGANG_CROSSFADE,
         choices=[(OVERGANG_CROSSFADE, "crossfade (zacht overvloeien)"), (OVERGANG_HARD, "hard (direct wisselen)")],
-        help_text="Hoe de ene dia overgaat in de volgende.",
+        help_text="Hoe een dia in beeld komt. Per dia kun je dit nog anders kiezen.",
     )
     notes = models.TextField("notities", blank=True)
     modified = models.DateTimeField("gewijzigd", auto_now=True)
@@ -703,6 +703,11 @@ class Dia(models.Model):
     )
     duur = models.PositiveIntegerField(
         "seconden", null=True, blank=True, help_text="Leeg = standaard van de slideshow (of de tijdsduur van de content).",
+    )
+    overgang = models.CharField(
+        "overgang", max_length=10, blank=True, default="",
+        choices=[("", "standaard"), ("crossfade", "crossfade"), ("hard", "hard")],
+        help_text="Hoe deze dia in beeld komt. Standaard = de instelling van de slideshow.",
     )
 
     class Meta:
