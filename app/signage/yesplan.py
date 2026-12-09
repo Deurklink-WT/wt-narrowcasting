@@ -123,6 +123,50 @@ def fetch_customdata(cfg, event_id, keywords):
     return items
 
 
+def fetch_schedule(cfg, event_id):
+    data = _get(f"{_base(cfg)}/api/event/{event_id}/schedule", {}, cfg.api_key)
+    return data.get("entries", []) if isinstance(data, dict) else []
+
+
+def _blok_naam(description):
+    naam = " ".join((description or "").split())
+    for staart in ("(start)", "(stop)"):
+        if naam.endswith(staart):
+            naam = naam[: -len(staart)].strip()
+    return naam.rstrip(" .")
+
+
+def blocks_from_schedule(entries, day=None):
+    """Tijdblokken uit het Yesplan-tijdschema van een event.
+
+    Yesplan zet elk blok als twee regels: 'Opbouw (start)' en 'Opbouw (stop)'. Losse momenten
+    (zoals 'Aankomst techniek') slaan we over. Een blok dat helemaal binnen een ander blok valt
+    (zoals de pauze binnen de voorstelling) laten we ook weg, zodat bouw / voorstelling / breek
+    overblijven.
+    """
+    open_ = {}
+    blokken = []
+    for entry in entries or []:
+        desc = " ".join((entry.get("description") or "").split())
+        tijd = entry.get("starttime")
+        if not tijd:
+            continue
+        naam = _blok_naam(desc)
+        if desc.endswith("(start)"):
+            open_.setdefault(naam, []).append(tijd)
+        elif desc.endswith("(stop)") and open_.get(naam):
+            begin = open_[naam].pop(0)
+            blokken.append({"name": naam, "start": _iso(begin, day), "end": _iso(tijd, day),
+                            "start_text": _hhmm(begin), "end_text": _hhmm(tijd)})
+    blokken = [b for b in blokken if b["start"] and b["end"]]
+    blokken.sort(key=lambda b: (b["start"], b["end"]))
+    return [
+        b for b in blokken
+        if not any(o is not b and o["start"] <= b["start"] and b["end"] <= o["end"]
+                   and (o["start"], o["end"]) != (b["start"], b["end"]) for o in blokken)
+    ]
+
+
 def _base(cfg):
     base = cfg.base_url.rstrip("/")
     return base[:-4] if base.endswith("/api") else base
@@ -191,7 +235,7 @@ def _keep(cfg, event):
     return True
 
 
-def build_from_yesplan(cfg, day):
+def build_from_yesplan(cfg, day, with_blocks=False):
     keywords = [k for k in (cfg.doors_keyword, cfg.pause_end_keyword, cfg.extra_keyword) if k]
     raw = fetch_raw_events(cfg, day)
     # Onbekende zalen meteen vastleggen, zodat ze in de keuzelijsten staan.
@@ -212,6 +256,12 @@ def build_from_yesplan(cfg, day):
                 custom = fetch_customdata(cfg, ev["id"], keywords)
             except YesplanError as exc:
                 log.warning("Custom data voor %s mislukt: %s", ev.get("id"), exc)
+        blocks = []
+        if with_blocks and ev.get("id"):
+            try:
+                blocks = blocks_from_schedule(fetch_schedule(cfg, ev["id"]), day)
+            except YesplanError as exc:
+                log.warning("Tijdschema voor %s mislukt: %s", ev.get("id"), exc)
         start = ev.get(cfg.start_field) or ev.get("starttime")
         end = ev.get(cfg.end_field) or ev.get("endtime")
         start_iso, end_iso = _iso(start, day), _iso(end, day)
@@ -231,6 +281,8 @@ def build_from_yesplan(cfg, day):
                 "doors_text": _hhmm(custom.get(cfg.doors_keyword)) if cfg.doors_keyword else "",
                 "pause_end_text": _hhmm(custom.get(cfg.pause_end_keyword)) if cfg.pause_end_keyword else "",
                 "extra": str(custom.get(cfg.extra_keyword) or "") if cfg.extra_keyword else "",
+                # Meer dan één blok (bv. opbouw / voorstelling / afbouw): de player toont het blok van dat moment.
+                "blocks": blocks if len(blocks) > 1 else [],
             }
         )
     result.sort(key=lambda e: (e["start"] or "", e["location"]))
@@ -257,7 +309,7 @@ def day_overview(force=False):
             return cached
 
     try:
-        events = build_from_yesplan(cfg, today)
+        events = build_from_yesplan(cfg, today, with_blocks=True)
         data = {"date": today.isoformat(), "title": cfg.title, "source": "yesplan", "error": "", "events": events}
         cfg.last_success = timezone.now()
         cfg.last_error = ""

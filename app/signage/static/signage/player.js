@@ -487,6 +487,16 @@
         }, ms);
       });
     }
+    // Tijdblok van dit moment (opbouw / voorstelling / afbouw uit het Yesplan-tijdschema):
+    // het blok dat nu loopt, anders het eerstvolgende, en na afloop het laatste.
+    function blokNu(e, now) {
+      var bl = e.blocks || [];
+      if (!bl.length) { return -1; }
+      for (var i = 0; i < bl.length; i++) {
+        if (Date.parse(bl[i].end) > now) { return i; }
+      }
+      return bl.length - 1;
+    }
     function renderEvents(events) {
       inner.innerHTML = '';
       if (!events.length) {
@@ -495,15 +505,20 @@
       var now = nowMs();
       events.forEach(function (e) {
         var row = el('div', 'ov-event');
-        var started = e.start && Date.parse(e.start) <= now;
         var ended = e.end && Date.parse(e.end) < now;
         if (ended) { row.className += ' past'; }
-        var loc = el('div', 'ov-loc', e.location || '');
-        if (started && !ended) { loc.appendChild(el('span', 'ov-now', 'NU BEZIG')); }
-        row.appendChild(loc);
+        row.appendChild(el('div', 'ov-loc', e.location || ''));
         row.appendChild(el('div', 'ov-name', e.name));
         if (e.extra) { row.appendChild(el('div', 'ov-extra', e.extra)); }
         var times = el('div', 'ov-times');
+        var bi = blokNu(e, now);
+        if (bi >= 0) {
+          var b = e.blocks[bi];
+          times.appendChild(timeBlock(b.name || null, b.start_text + ' – ' + b.end_text));
+          row.appendChild(times);
+          inner.appendChild(row);
+          return;
+        }
         if (e.doors_text) { times.appendChild(timeBlock('zaal open', e.doors_text)); }
         // Aanvang en einde zonder label, als '09:00 – 16:30'; einde pauze staat er met label tussen.
         if (e.start_text && e.end_text && !e.pause_end_text) {
@@ -531,7 +546,7 @@
     function stand(evs) {
       var now = nowMs();
       return JSON.stringify(evs) + '|' + evs.map(function (e) {
-        return (e.start && Date.parse(e.start) <= now ? 1 : 0) + '' + (e.end && Date.parse(e.end) < now ? 1 : 0);
+        return (e.start && Date.parse(e.start) <= now ? 1 : 0) + '' + (e.end && Date.parse(e.end) < now ? 1 : 0) + '' + blokNu(e, now);
       }).join('');
     }
     var lastStand = stand(data.events || []);

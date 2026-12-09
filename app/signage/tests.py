@@ -796,3 +796,33 @@ class SlideshowInZichzelfTests(TestCase):
         item.groups.set([g])
         Dia.objects.create(slideshow=show, inhoud=item)
         self.assertEqual(self.client.get("/api/player/a/").json()["items"], [])
+
+
+class TijdblokkenTests(TestCase):
+    def test_opbouw_voorstelling_afbouw_zonder_pauze(self):
+        from signage.yesplan import blocks_from_schedule
+        entries = [
+            {"starttime": "2026-12-10T13:00:00+01:00", "description": "Opbouw (start)"},
+            {"starttime": "2026-12-10T17:00:00+01:00", "description": "Opbouw (stop)"},
+            {"starttime": "2026-12-10T19:00:00+01:00", "description": "Aankomst techniek"},
+            {"starttime": "2026-12-10T20:00:00+01:00", "description": "Voorstelling (start)"},
+            {"starttime": "2026-12-10T21:00:00+01:00", "description": "Pauze (start)"},
+            {"starttime": "2026-12-10T21:25:00+01:00", "description": "Pauze (stop)"},
+            {"starttime": "2026-12-10T22:25:00+01:00", "description": "Voorstelling (stop)"},
+            {"starttime": "2026-12-10T22:25:00+01:00", "description": "Afbouw (start)"},
+            {"starttime": "2026-12-10T23:30:00+01:00", "description": "Afbouw (stop)"},
+        ]
+        blokken = blocks_from_schedule(entries)
+        self.assertEqual([b["name"] for b in blokken], ["Opbouw", "Voorstelling", "Afbouw"])
+        self.assertEqual((blokken[1]["start_text"], blokken[1]["end_text"]), ("20:00", "22:25"))
+
+    def test_herhaald_blok_wordt_per_keer_gepaard(self):
+        from signage.yesplan import blocks_from_schedule
+        entries = [
+            {"starttime": "2026-12-09T10:30:00+01:00", "description": "Kerstmarkt (start)"},
+            {"starttime": "2026-12-09T12:30:00+01:00", "description": "Kerstmarkt (stop)"},
+            {"starttime": "2026-12-09T14:00:00+01:00", "description": "Kerstmarkt (start)"},
+            {"starttime": "2026-12-09T16:00:00+01:00", "description": "Kerstmarkt (stop)"},
+        ]
+        blokken = blocks_from_schedule(entries)
+        self.assertEqual([(b["start_text"], b["end_text"]) for b in blokken], [("10:30", "12:30"), ("14:00", "16:00")])
