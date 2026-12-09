@@ -497,6 +497,24 @@
       }
       return bl.length - 1;
     }
+    // Klein regeltje 'Hierna': het volgende blok van deze activiteit, of anders de volgende
+    // activiteit in dezelfde zaal vandaag.
+    function volgende(e, bi, now) {
+      var bl = e.blocks || [];
+      if (bi >= 0 && bi + 1 < bl.length && Date.parse(bl[bi].start) <= now) {
+        var n = bl[bi + 1];
+        return 'Hierna: ' + (n.name ? n.name + ' ' : '') + n.start_text + ' – ' + n.end_text;
+      }
+      if (bi >= 0 && bi + 1 < bl.length) { return ''; }  // dit blok is nog niet begonnen
+      if (!e.location || !e.end) { return ''; }
+      var eind = Date.parse(e.end), beste = null;
+      ((state.overview || data).events || []).forEach(function (o) {
+        if (o === e || o.location !== e.location || !o.start) { return; }
+        var st = Date.parse(o.start);
+        if (st >= eind && (!beste || st < Date.parse(beste.start))) { beste = o; }
+      });
+      return beste ? 'Hierna: ' + beste.name + ' ' + beste.start_text : '';
+    }
     function renderEvents(events) {
       inner.innerHTML = '';
       if (!events.length) {
@@ -512,13 +530,16 @@
         if (e.extra) { row.appendChild(el('div', 'ov-extra', e.extra)); }
         var times = el('div', 'ov-times');
         var bi = blokNu(e, now);
+        var hierna = volgende(e, bi, now);
         if (bi >= 0) {
           var b = e.blocks[bi];
           times.appendChild(timeBlock(b.name || null, b.start_text + ' – ' + b.end_text));
           row.appendChild(times);
+          if (hierna) { row.appendChild(el('div', 'ov-next', hierna)); }
           inner.appendChild(row);
           return;
         }
+        if (hierna) { row.appendChild(el('div', 'ov-next', hierna)); row._hierna = row.lastChild; }
         if (e.doors_text) { times.appendChild(timeBlock('zaal open', e.doors_text)); }
         // Aanvang en einde zonder label, als '09:00 – 16:30'; einde pauze staat er met label tussen.
         if (e.start_text && e.end_text && !e.pause_end_text) {
@@ -529,6 +550,7 @@
           if (e.end_text) { times.appendChild(timeBlock(null, (e.start_text ? '– ' : 'tot ') + e.end_text)); }
         }
         row.appendChild(times);
+        if (row._hierna) { row.appendChild(row._hierna); }  // onder de tijden zetten
         inner.appendChild(row);
       });
     }

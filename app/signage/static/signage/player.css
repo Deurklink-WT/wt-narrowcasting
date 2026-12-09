@@ -99,6 +99,8 @@ html, body {
 .ov-name { font-size: 58px; font-weight: 800; line-height: 1.1; margin: 4px 0 4px; }
 .ov-extra { font-size: 30px; color: #4e1460; margin: 0 0 4px; }
 .ov-times { display: flex; flex-wrap: wrap; }
+.ov-next { font-size: 28px; color: #4e1460; margin-top: 6px; }
+#stage.landscape .ov-next { font-size: 24px; }
 .ov-time { margin-right: 46px; }
 .ov-time b { display: block; font-size: 50px; font-weight: 800; line-height: 1.05; }
 .ov-time span { font-size: 26px; color: #4e1460; }
