@@ -4,6 +4,7 @@ from datetime import datetime, time, timedelta
 
 from django.contrib import admin
 from django.contrib.admin.views.decorators import staff_member_required
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 import json
 
@@ -125,6 +126,8 @@ def _target_text(item):
 @staff_member_required
 @never_cache
 def agenda(request):
+    if not request.user.has_perm("signage.view_contentitem"):
+        raise PermissionDenied
     groups = allowed_groups(request.user).order_by("name").prefetch_related("zalen")
     screens = (
         Screen.objects.filter(is_active=True).order_by("name").select_related("group").prefetch_related("zalen", "group__zalen")
@@ -156,6 +159,8 @@ def agenda(request):
 @staff_member_required
 @never_cache
 def agenda_data(request):
+    if not request.user.has_perm("signage.view_contentitem"):
+        raise PermissionDenied
     first = _to_date(request.GET.get("start")) or timezone.localdate()
     last = (_to_date(request.GET.get("end")) or first + timedelta(days=7)) - timedelta(days=1)
     last = min(max(last, first), first + timedelta(days=MAX_DAYS))

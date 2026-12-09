@@ -1279,7 +1279,8 @@ def _app_list_met_agenda(request, app_label=None):
         for app in apps:
             if app["app_label"] == "signage":
                 yesplan_models = [m for m in app["models"] if m["object_name"] in ("YesplanSettings", "YesplanZaal")]
-                extra = [_link("Agenda", reverse("agenda"))]  # Schermen zoeken zit als knop op de Schermen-pagina
+                # Schermen zoeken zit als knop op de Schermen-pagina
+                extra = [_link("Agenda", reverse("agenda"))] if request.user.has_perm("signage.view_contentitem") else []
                 models = [m for m in app["models"] if m not in yesplan_models] + extra
                 orde = {n: i for i, n in enumerate(NARROWCASTING_VOLGORDE)}
                 app["models"] = sorted(models, key=lambda m: orde.get(m["object_name"], 99))
@@ -1358,3 +1359,6 @@ class SlideshowAdmin(Strak):
         url = reverse("slideshow_preview", args=[obj.pk])
         return format_html('<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
                            '<a href="{0}?orientation=landscape" target="_blank">liggend</a>', url)
+
+
+from . import rechten  # noqa: E402,F401  Groepen met het vinkjesscherm voor rechten

@@ -1,9 +1,9 @@
 {% extends "admin/index.html" %}
 {% block content %}
-<a class="wt-agenda-tegel" href="{% url 'agenda' %}">
+{% if perms.signage.view_contentitem %}<a class="wt-agenda-tegel" href="{% url 'agenda' %}">
   <span class="ico">📅</span>
   <span><b>Agenda</b><span>Voorstellingen en planning per week</span></span>
-</a>
+</a>{% endif %}
 {{ block.super }}
 {% endblock %}
 {% block sidebar %}

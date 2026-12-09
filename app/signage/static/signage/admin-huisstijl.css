@@ -163,3 +163,17 @@ body.popup #content > h1 { display: none; }
 /* Menu zonder '+ Toevoegen' achter elk onderdeel; toevoegen kan op de pagina van het onderdeel zelf. */
 tr[class*="model-"] a.addlink { display: none; }
 #nav-sidebar tr[class*="model-"] td:empty { display: none; }
+
+/* Groepen: tabel met rechten per onderdeel */
+table.wt-rechten { border-collapse: collapse; margin: 4px 0 8px; width: auto !important; }
+.field-rechten .flex-container > label { display: none; }
+table.wt-rechten th, table.wt-rechten td { padding: 6px 12px; border-bottom: 1px solid var(--hairline-color, #e5e5e5); vertical-align: middle; }
+table.wt-rechten thead th { font-weight: 600; text-align: left; }
+table.wt-rechten tbody th { font-weight: 600; text-align: left; min-width: 220px; }
+table.wt-rechten tbody th small { display: block; font-weight: normal; color: var(--body-quiet-color, #666); }
+table.wt-rechten .wt-r-actie { text-align: center; width: 110px; }
+table.wt-rechten .wt-r-actie input { width: 18px; height: 18px; }
+table.wt-rechten thead label { font-weight: 600; white-space: nowrap; }
+.field-schermgroepen ul, .field-leden ul { list-style: none; padding-left: 0; margin: 0; }
+.field-alle_schermgroepen label { width: auto !important; }
+#result_list td.field-onderdelen { white-space: normal; min-width: 420px; }

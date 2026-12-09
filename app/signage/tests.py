@@ -944,3 +944,60 @@ class MediaMappenTests(TestCase):
     def test_niet_in_menu(self):
         r = self.client.get("/beheer/")
         self.assertNotContains(r, "/beheer/signage/mediamap/")
+
+
+class GroepRechtenTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser("paul", password="x" * 12)
+        self.client.force_login(self.admin)
+        self.bar = ScreenGroup.objects.create(name="Bar")
+        self.jan = User.objects.create_user("jan", password="x" * 12)
+
+    def test_groep_maken_met_vinkjes(self):
+        from .rechten import ONDERDELEN
+
+        planning = [i for i, o in enumerate(ONDERDELEN) if o[0].startswith("Planning")][0]
+        schermen = [i for i, o in enumerate(ONDERDELEN) if o[0] == "Schermen"][0]
+        resp = self.client.post("/beheer/auth/group/add/", {
+            "name": "Publieksservice",
+            "rechten": [f"{planning}:change", f"{planning}:add", f"{schermen}:view"],
+            "schermgroepen": [self.bar.pk],
+            "leden": [self.jan.pk],
+        })
+        self.assertEqual(resp.status_code, 302, resp.content[:2000])
+        g = Group.objects.get(name="Publieksservice")
+        codes = set(g.permissions.values_list("codename", flat=True))
+        self.assertEqual(codes, {"view_contentitem", "add_contentitem", "change_contentitem", "view_screen"})
+        self.assertEqual(list(self.bar.editor_groups.all()), [g])
+        self.jan.refresh_from_db()
+        self.assertTrue(self.jan.is_staff)
+        self.assertIn(g, self.jan.groups.all())
+
+        # Het scherm toont de vinkjes weer, en het menu van Jan alleen zijn onderdelen.
+        resp = self.client.get(f"/beheer/auth/group/{g.pk}/change/")
+        self.assertContains(resp, f'value="{schermen}:view" data-actie="view" aria-label="Schermen zien" checked')
+        self.client.force_login(self.jan)
+        resp = self.client.get("/beheer/")
+        self.assertContains(resp, "Agenda")
+        self.assertNotContains(resp, "/beheer/signage/sjabloon/")
+
+    def test_zonder_planning_geen_agenda(self):
+        g = Group.objects.create(name="Kijkers")
+        self.jan.is_staff = True
+        self.jan.save()
+        self.jan.groups.add(g)
+        self.client.force_login(self.jan)
+        from django.urls import reverse
+
+        self.assertEqual(self.client.get(reverse("agenda")).status_code, 403)
+
+    def test_setup_roles_laat_aanpassingen_staan(self):
+        from django.core.management import call_command
+
+        call_command("setup_roles", verbosity=0)
+        horeca = Group.objects.get(name="Horeca")
+        horeca.permissions.clear()
+        call_command("setup_roles", verbosity=0)
+        self.assertFalse(horeca.permissions.exists())
+        call_command("setup_roles", "--opnieuw", verbosity=0)
+        self.assertTrue(horeca.permissions.filter(codename="change_contentitem").exists())
