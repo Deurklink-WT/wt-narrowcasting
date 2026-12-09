@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Belastingtest narrowcasting</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --paars: #672d8c; --grijs: #6b6b76; --lijn: #e3e1e8; --groen: #1f8a4c; --oranje: #c77700; --rood: #c0392b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d1b22; background: #f6f5f8; }
+  header { background: var(--paars); color: #fff; padding: 18px 28px; }
+  header h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  header p { margin: 4px 0 0; opacity: .85; }
+  main { padding: 20px 28px 40px; max-width: 1400px; }
+  h2 { font-size: 16px; margin: 26px 0 10px; color: var(--paars); }
+  .tegels { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+  .tegel { background: #fff; border: 1px solid var(--lijn); border-radius: 10px; padding: 12px 14px; }
+  .tegel .l { color: var(--grijs); font-size: 13px; }
+  .tegel .w { font-size: 26px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tegel .w small { font-size: 14px; font-weight: 400; color: var(--grijs); }
+  .tegel .u { color: var(--grijs); font-size: 12px; margin-top: 2px; }
+  .oordeel { background: #fff; border-radius: 10px; border: 1px solid var(--lijn); padding: 14px 18px; }
+  .oordeel div { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; }
+  .stip { width: 12px; height: 12px; border-radius: 50%; flex: none; transform: translateY(1px); }
+  .grafieken { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 14px; }
+  .grafiek { background: #fff; border: 1px solid var(--lijn); border-radius: 10px; padding: 12px 14px; }
+  .grafiek h3 { margin: 0 0 2px; font-size: 14px; }
+  .grafiek .uitleg { color: var(--grijs); font-size: 12px; margin-bottom: 6px; }
+  .legenda { font-size: 12px; color: var(--grijs); display: flex; gap: 14px; margin-top: 4px; }
+  .legenda i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  canvas { width: 100%; height: 200px; display: block; }
+  table { border-collapse: collapse; width: 100%; background: #fff; border: 1px solid var(--lijn); border-radius: 10px; overflow: hidden; }
+  td, th { text-align: left; padding: 6px 12px; border-bottom: 1px solid var(--lijn); font-variant-numeric: tabular-nums; }
+  th { font-weight: 600; font-size: 13px; color: var(--grijs); }
+  .fouten { font-family: ui-monospace, Menlo, monospace; font-size: 12px; white-space: pre-wrap; background: #fff;
+            border: 1px solid var(--lijn); border-radius: 10px; padding: 10px 14px; color: var(--rood); }
+  .melding { background: #fff6e5; border: 1px solid #f0d49b; border-radius: 10px; padding: 10px 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Belastingtest narrowcasting</h1>
+  <p id="sub">Verbinden…</p>
+</header>
+<main>
+  <h2>Oordeel in gewone taal</h2>
+  <div class="oordeel" id="oordeel"></div>
+
+  <h2 id="nu-kop">Nu (laatste 5 seconden)</h2>
+  <div class="tegels" id="tegels"></div>
+
+  <h2>Server</h2>
+  <div class="tegels" id="servertegels"></div>
+
+  <h2>Verloop</h2>
+  <div class="grafieken">
+    <div class="grafiek"><h3>Netwerk</h3>
+      <div class="uitleg">Hoeveel data er per seconde over de lijn gaat. 1 Gbit-netwerk = max. ongeveer 940 Mbit/s.</div>
+      <canvas id="g-net"></canvas><div class="legenda" id="l-net"></div></div>
+    <div class="grafiek"><h3>Reactietijd planning</h3>
+      <div class="uitleg">Hoe snel de server antwoordt op "wat moet ik laten zien?" (elke 20 s per scherm). Onder 500 ms is prima.</div>
+      <canvas id="g-api"></canvas><div class="legenda" id="l-api"></div></div>
+    <div class="grafiek"><h3>Server: processor en geheugen</h3>
+      <div class="uitleg">Hoe hard de server werkt. Blijft de processor ruim onder 80%, dan is er reserve.</div>
+      <canvas id="g-cpu"></canvas><div class="legenda" id="l-cpu"></div></div>
+    <div class="grafiek"><h3>Video ophalen</h3>
+      <div class="uitleg">Hoe lang het duurt om de video binnen te halen. Starten moet binnen 15 s, anders slaat het scherm hem over.</div>
+      <canvas id="g-video"></canvas><div class="legenda" id="l-video"></div></div>
+  </div>
+
+  <h2>Zwaarste programma's op de server</h2>
+  <div id="progs"></div>
+
+  <h2>Laatste fouten</h2>
+  <div id="fouten"></div>
+</main>
+<script>
+var VASTE_DATA = /*VASTE_DATA*/null;
+var KLEUR = { paars: '#672d8c', blauw: '#1f6fb2', oranje: '#d9822b', groen: '#1f8a4c', rood: '#c0392b', grijs: '#9a98a3' };
+
+function fmt(x, d) { return (x === null || x === undefined) ? '–' : Number(x).toLocaleString('nl-NL', { maximumFractionDigits: d || 0 }); }
+function mb(b) { return b > 1e9 ? fmt(b / 1e9, 2) + ' GB' : fmt(b / 1e6, 1) + ' MB'; }
+function tijd(s) { var m = Math.floor(s / 60); return m + ':' + String(Math.round(s % 60)).padStart(2, '0'); }
+function tegel(l, w, eenheid, uitleg) {
+  return '<div class="tegel"><div class="l">' + l + '</div><div class="w">' + w + (eenheid ? ' <small>' + eenheid + '</small>' : '') +
+    '</div>' + (uitleg ? '<div class="u">' + uitleg + '</div>' : '') + '</div>';
+}
+
+function grafiek(id, legId, reeksen, opties) {
+  var c = document.getElementById(id), ctx = c.getContext('2d');
+  var dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr; ctx.scale(dpr, dpr);
+  var L = 48, R = 10, T = 8, B = 22, pw = W - L - R, ph = H - T - B;
+  var xs = [], ys = [];
+  reeksen.forEach(function (r) { r.punten.forEach(function (p) { if (p[1] !== null) { xs.push(p[0]); ys.push(p[1]); } }); });
+  var xmax = Math.max.apply(null, xs.concat([60, XMAX])), ymax = Math.max.apply(null, ys.concat([opties.min || 1]));
+  if (opties.max) { ymax = opties.max; }
+  var stap = Math.pow(10, Math.floor(Math.log10(ymax))); ymax = Math.ceil(ymax / stap) * stap;
+  ctx.font = '11px -apple-system, sans-serif'; ctx.fillStyle = '#6b6b76'; ctx.strokeStyle = '#ecebef';
+  for (var i = 0; i <= 4; i++) {
+    var y = T + ph - ph * i / 4; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
+    ctx.textAlign = 'right'; ctx.fillText(fmt(ymax * i / 4, ymax < 4 ? 1 : 0), L - 6, y + 4);
+  }
+  ctx.textAlign = 'center';
+  for (var j = 0; j <= 5; j++) { ctx.fillText(tijd(xmax * j / 5), L + pw * j / 5, H - 6); }
+  reeksen.forEach(function (r) {
+    // lege meetmomenten overslaan (bijv. planning wordt maar elke 20 s gevraagd) en de punten verbinden
+    var pts = r.punten.filter(function (p) { return p[1] !== null && p[1] !== undefined; }).map(function (p) {
+      return [L + pw * p[0] / xmax, T + ph - ph * Math.min(p[1], ymax) / ymax];
+    });
+    ctx.strokeStyle = r.kleur; ctx.fillStyle = r.kleur; ctx.lineWidth = 2; ctx.beginPath();
+    pts.forEach(function (p, i) { if (i) { ctx.lineTo(p[0], p[1]); } else { ctx.moveTo(p[0], p[1]); } });
+    ctx.stroke();
+    if (pts.length < 80) { pts.forEach(function (p) { ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fill(); }); }
+  });
+  document.getElementById(legId).innerHTML = reeksen.map(function (r) {
+    return '<span><i style="background:' + r.kleur + '"></i>' + r.naam + '</span>';
+  }).join('');
+}
+
+function stip(kleur, tekst) {
+  var k = { groen: 'var(--groen)', oranje: 'var(--oranje)', rood: 'var(--rood)', grijs: '#bbb' }[kleur];
+  return '<div><span class="stip" style="background:' + k + '"></span><span>' + tekst + '</span></div>';
+}
+
+var XMAX = 60;
+function teken(d) {
+  XMAX = d.looptijd || 60;
+  var s = d.samenvatting, t = d.totaal, r = d.reeks.length ? d.reeks[d.reeks.length - 1] : {};
+  var srv = d.server.length ? d.server[d.server.length - 1] : null;
+  var inst = d.instellingen;
+  document.getElementById('sub').textContent = d.klaar
+    ? 'Verslag van ' + inst.datum + ' · ' + inst.aantal + ' nep-schermen tegen ' + inst.server + ' · ' + tijd(d.looptijd) + ' minuten · cache: ' + inst.cache
+    : 'Live · ' + d.actief + ' nep-schermen actief · looptijd ' + tijd(d.looptijd) + ' · cache: ' + d.cache;
+
+  if (d.klaar) { document.getElementById('nu-kop').textContent = 'Totaal (en de laatste 5 seconden)'; }
+  // Oordeel
+  var o = [];
+  if (!d.reeks.length) { o.push(stip('grijs', 'Nog aan het opwarmen, de eerste cijfers komen over een paar seconden.')); }
+  else {
+    var fout = t.fouten / Math.max(t.verzoeken, 1) * 100;
+    o.push(t.fouten === 0 ? stip('groen', 'Geen fouten: elk scherm kreeg alles wat het vroeg.')
+      : stip(fout < 1 ? 'oranje' : 'rood', t.fouten + ' fouten (' + fmt(fout, 1) + '% van alle verzoeken). Zie "Laatste fouten" onderaan.'));
+    var p95 = s.api_p95;
+    o.push(p95 < 500 ? stip('groen', 'De planning komt snel binnen (95% binnen ' + fmt(p95) + ' ms).')
+      : p95 < 2000 ? stip('oranje', 'De planning wordt trager (95% binnen ' + fmt(p95) + ' ms). Werkt nog, maar de server heeft het druk.')
+      : stip('rood', 'De planning is erg traag (95% pas na ' + fmt(p95) + ' ms). De server kan dit aantal schermen niet goed bijhouden.'));
+    if (s.video_start_max !== null) {
+      o.push(t.video_te_laat === 0 ? stip('groen', 'Video\'s starten op tijd (traagste start na ongeveer ' + fmt(s.video_start_max, 1) + ' s; grens is 15 s).')
+        : stip('rood', t.video_te_laat + ' keer startte een video te laat: een echt scherm had hem overgeslagen.'));
+    }
+    o.push(s.piek_mbit < 500 ? stip('groen', 'Netwerk: piek ' + fmt(s.piek_mbit) + ' Mbit/s, gemiddeld ' + fmt(s.gem_mbit) + ' Mbit/s. Ruim binnen een 1 Gbit-netwerk.')
+      : s.piek_mbit < 850 ? stip('oranje', 'Netwerk: piek ' + fmt(s.piek_mbit) + ' Mbit/s. Een 1 Gbit-verbinding raakt aardig vol.')
+      : stip('rood', 'Netwerk: piek ' + fmt(s.piek_mbit) + ' Mbit/s. Dit is de grens van een 1 Gbit-verbinding.'));
+    if (d.server.length) {
+      var maxcpu = Math.max.apply(null, d.server.map(function (m) { return m.cpu; }));
+      o.push(maxcpu < 60 ? stip('groen', 'Serverprocessor: hoogste meting ' + fmt(maxcpu) + '%. Genoeg reserve.')
+        : maxcpu < 85 ? stip('oranje', 'Serverprocessor: hoogste meting ' + fmt(maxcpu) + '%. Werkt, maar weinig reserve.')
+        : stip('rood', 'Serverprocessor: hoogste meting ' + fmt(maxcpu) + '%. De server zit aan zijn grens.'));
+    } else {
+      o.push(stip('grijs', 'Geen servermeting ontvangen. Start servermonitor.py op de server voor CPU- en geheugencijfers.'));
+    }
+  }
+  document.getElementById('oordeel').innerHTML = o.join('');
+
+  document.getElementById('tegels').innerHTML = [
+    tegel('Nep-schermen actief', d.klaar ? (inst.aantal) : d.actief),
+    tegel('Netwerk nu', fmt(r.mbit, 1), 'Mbit/s', 'piek ' + fmt(s.piek_mbit) + ' · gem. ' + fmt(s.gem_mbit)),
+    tegel('Verzoeken', fmt(r.per_s, 1), 'per s', fmt(t.verzoeken) + ' in totaal'),
+    tegel('Planning (95%)', fmt(r.api_p95), 'ms', 'mediaan ' + fmt(s.api_p50) + ' · traagste ' + fmt(s.api_max) + ' ms'),
+    tegel('Video ophalen', fmt(s.video_gem, 1), 's gem.', 'traagste ' + fmt(s.video_max, 1) + ' s'),
+    tegel('Data totaal', mb(t.bytes)),
+    tegel('Fouten', fmt(t.fouten), '', t.video_te_laat ? t.video_te_laat + ' video\'s te laat' : 'geen video\'s te laat')
+  ].join('');
+
+  document.getElementById('servertegels').innerHTML = srv ? [
+    tegel('Processor', fmt(srv.cpu), '%', srv.kernen + ' kernen · load ' + fmt(srv.load, 2)),
+    tegel('Geheugen', fmt(srv.geheugen_gebruikt_mb), 'MB', 'van ' + fmt(srv.geheugen_totaal_mb) + ' MB'),
+    tegel('Netwerk uit', fmt(srv.net_uit_mbit, 1), 'Mbit/s', 'via ' + srv.interface),
+    tegel('Netwerk in', fmt(srv.net_in_mbit, 1), 'Mbit/s'),
+    '<div class="tegel"><div class="l">Gemeten op</div><div style="margin-top:6px">' + (srv.systeem || '–') + '</div></div>'
+  ].join('') : '<div class="melding">Nog geen servermeting. Draai op de server: <code>python3 belastingtest/servermonitor.py</code> (zie LEESMIJ.md). De test werkt ook zonder; dan zie je alleen wat de schermen merken.</div>';
+
+  var pt = function (k, bron) { return (bron || d.reeks).map(function (x) { return [x.t, x[k] === undefined ? null : x[k]]; }); };
+  var net = [{ naam: 'Ontvangen door nep-schermen', kleur: KLEUR.paars, punten: pt('mbit') }];
+  if (d.server.length) { net.push({ naam: 'Verzonden door server', kleur: KLEUR.oranje, punten: pt('net_uit_mbit', d.server) }); }
+  grafiek('g-net', 'l-net', net, { min: 10 });
+  grafiek('g-api', 'l-api', [
+    { naam: 'mediaan (ms)', kleur: KLEUR.blauw, punten: pt('api_p50') },
+    { naam: '95% binnen (ms)', kleur: KLEUR.oranje, punten: pt('api_p95') }
+  ], { min: 100 });
+  grafiek('g-cpu', 'l-cpu', [
+    { naam: 'processor %', kleur: KLEUR.rood, punten: pt('cpu', d.server) },
+    { naam: 'geheugen %', kleur: KLEUR.blauw, punten: d.server.map(function (m) { return [m.t, 100 * m.geheugen_gebruikt_mb / m.geheugen_totaal_mb]; }) }
+  ], { max: 100 });
+  grafiek('g-video', 'l-video', [
+    { naam: 'gemiddeld (s)', kleur: KLEUR.paars, punten: pt('video_gem') },
+    { naam: 'traagste (s)', kleur: KLEUR.oranje, punten: pt('video_max') }
+  ], { min: 2 });
+
+  document.getElementById('progs').innerHTML = srv && srv.programmas ? '<table><tr><th>Programma</th><th>Processor %</th><th>Geheugen MB</th></tr>' +
+    srv.programmas.map(function (p) { return '<tr><td>' + p.naam + '</td><td>' + fmt(p.cpu, 1) + '</td><td>' + fmt(p.geheugen_mb) + '</td></tr>'; }).join('') + '</table>'
+    : '<div class="melding">Komt van de servermeter.</div>';
+  document.getElementById('fouten').innerHTML = d.fouten.length ? '<div class="fouten">' + d.fouten.join('\n').replace(/</g, '&lt;') + '</div>'
+    : '<div class="melding" style="background:#eef8f1;border-color:#bfe3cc">Geen fouten.</div>';
+}
+
+if (VASTE_DATA) { teken(VASTE_DATA); window.addEventListener('resize', function () { teken(VASTE_DATA); }); }
+else {
+  var laatst = null;
+  var ververs = function () {
+    fetch('/data').then(function (r) { return r.json(); }).then(function (d) { laatst = d; teken(d); })
+      .catch(function () { document.getElementById('sub').textContent = 'Test is gestopt. Het verslag staat in de map resultaten.'; });
+  };
+  ververs(); setInterval(ververs, 3000);
+  window.addEventListener('resize', function () { if (laatst) { teken(laatst); } });
+}
+</script>
+</body>
+</html>
