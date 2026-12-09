@@ -447,11 +447,10 @@
     // Staand staan titel en datum onderin (zie player.css); liggend blijven ze bovenin.
     var footTitle = el('span', 'ov-foot-title');
     footTitle.appendChild(el('b', null, data.title || 'Vandaag in huis'));
-    var footDate = el('span', 'ov-foot-date', dateEl.textContent);
-    footTitle.appendChild(footDate);
+    var footDate = el('span', 'ov-foot-date', dateEl.textContent);  // rechts uitgelijnd
     var footLeft = el('span');
     var footRight = el('span');
-    foot.appendChild(footTitle); foot.appendChild(footLeft); foot.appendChild(footRight);
+    foot.appendChild(footTitle); foot.appendChild(footLeft); foot.appendChild(footRight); foot.appendChild(footDate);
     var bar = el('div', 'wt-bar'); bar.appendChild(foot);
     root.appendChild(bar);
     if (data.error) { footLeft.textContent = 'Laatst bekende gegevens'; }
@@ -662,6 +661,124 @@
     });
   }
 
+  // Testbeeld op ware grootte van het canvas (1080×1920 of 1920×1080), om geometrie, kleur, grijswaarden,
+  // zwart/wit-niveau en scherpte van een scherm te beoordelen.
+  function testbeeldSvg(landscape) {
+    var W = landscape ? 1920 : 1080, H = landscape ? 1080 : 1920;
+    var o = [];
+    function r(x, y, w, h, fill, extra) {
+      o.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + fill + '"' + (extra || '') + '/>');
+    }
+    function t(x, y, txt, size, fill, anchor) {
+      o.push('<text x="' + x + '" y="' + y + '" font-size="' + size + '" fill="' + (fill || '#fff') +
+        '" text-anchor="' + (anchor || 'middle') + '">' + txt + '</text>');
+    }
+    // Achtergrond 50% grijs met raster van 60 px (per 120 px iets sterker)
+    r(0, 0, W, H, '#7f7f7f');
+    for (var gx = 0; gx <= W; gx += 60) {
+      o.push('<line x1="' + gx + '" y1="0" x2="' + gx + '" y2="' + H + '" stroke="#fff" stroke-opacity="' + (gx % 120 ? .18 : .4) + '" stroke-width="2"/>');
+    }
+    for (var gy = 0; gy <= H; gy += 60) {
+      o.push('<line x1="0" y1="' + gy + '" x2="' + W + '" y2="' + gy + '" stroke="#fff" stroke-opacity="' + (gy % 120 ? .18 : .4) + '" stroke-width="2"/>');
+    }
+    // Rand van 1 px en hoekmarkeringen: zie je ze niet allemaal, dan valt er beeld buiten het scherm (overscan)
+    r(0.5, 0.5, W - 1, H - 1, 'none', ' stroke="#fff" stroke-width="1"');
+    [[0, 0, 1, 1], [W, 0, -1, 1], [0, H, 1, -1], [W, H, -1, -1]].forEach(function (c) {
+      o.push('<path d="M' + c[0] + ' ' + (c[1] + c[3] * 80) + ' L' + c[0] + ' ' + c[1] + ' L' + (c[0] + c[2] * 80) + ' ' + c[1] +
+        '" stroke="#ffd400" stroke-width="12" fill="none"/>');
+    });
+    // Midden: cirkel (moet rond zijn) en kruis
+    var cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.45;
+    o.push('<circle cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="none" stroke="#fff" stroke-width="4"/>');
+    o.push('<line x1="' + cx + '" y1="0" x2="' + cx + '" y2="' + H + '" stroke="#fff" stroke-width="2"/>');
+    o.push('<line x1="0" y1="' + cy + '" x2="' + W + '" y2="' + cy + '" stroke="#fff" stroke-width="2"/>');
+
+    // Strook bovenin: kleurbalken 75% en 100%
+    var m = 60, bw = (W - 2 * m) / 7, y = 60;
+    var c75 = ['#bfbfbf', '#bfbf00', '#00bfbf', '#00bf00', '#bf00bf', '#bf0000', '#0000bf'];
+    var c100 = ['#ffffff', '#ffff00', '#00ffff', '#00ff00', '#ff00ff', '#ff0000', '#0000ff'];
+    var h75 = landscape ? 110 : 150, h100 = landscape ? 40 : 60;
+    for (var i = 0; i < 7; i++) {
+      r(m + i * bw, y, bw, h75, c75[i]);
+      r(m + i * bw, y + h75, bw, h100, c100[i]);
+    }
+    t(m, y - 14, 'KLEURBALKEN 75% / 100%', 24, '#fff', 'start');
+    t(W / 2, y + h75 + h100 + 42, '▲ BOVEN', 30, '#ffd400');
+    if (landscape) { return testbeeldLiggend(o, r, t, W, H, m) + svgEnd(o, W, H); }
+
+    // Strook onderin: grijstrappen, verloop, zwart- en witniveau, fijne lijnen
+    var yb = H - (landscape ? 350 : 640);
+    var steps = 11, sw = (W - 2 * m) / steps;
+    for (var k = 0; k < steps; k++) {
+      var v = Math.round(k * 255 / (steps - 1));
+      r(m + k * sw, yb, sw, 90, 'rgb(' + v + ',' + v + ',' + v + ')');
+      t(m + k * sw + sw / 2, yb + 120, (k * 10) + '%', 22);
+    }
+    t(m, yb - 14, 'GRIJSTRAPPEN 0–100%', 24, '#fff', 'start');
+    o.push('<defs><linearGradient id="tb-ramp"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>');
+    r(m, yb + 140, W - 2 * m, 60, 'url(#tb-ramp)');
+    t(m, yb + 230, 'VERLOOP (strepen = banding)', 22, '#fff', 'start');
+
+    // PLUGE: 0 / 2 / 4% op zwart en 96 / 98 / 100% op wit; je moet de middelste net kunnen zien
+    var yp = yb + 250, pw = (W - 2 * m - 40) / 2;
+    r(m, yp, pw, 120, '#000');
+    r(m + pw + 40, yp, pw, 120, '#fff');
+    [[5, 'rgb(5,5,5)'], [10, 'rgb(10,10,10)']].forEach(function (p, n) {
+      r(m + pw / 3 * (n + 1) - 40, yp + 20, 80, 80, p[1]);
+    });
+    [[250, 'rgb(250,250,250)'], [245, 'rgb(245,245,245)']].forEach(function (p, n) {
+      r(m + pw + 40 + pw / 3 * (n + 1) - 40, yp + 20, 80, 80, p[1]);
+    });
+    t(m, yp + 150, 'ZWARTNIVEAU: 2% en 4% net zichtbaar', 22, '#fff', 'start');
+    t(W - m, yp + 150, 'WITNIVEAU: 98% en 96% net zichtbaar', 22, '#fff', 'end');
+
+    // Fijne lijnen (1 en 2 px): grijze waas of moiré = het beeld wordt geschaald
+    if (!landscape) {
+      var yl = yp + 190, lw = (W - 2 * m - 60) / 4, labels = ['1 px |', '1 px —', '2 px |', '2 px —'];
+      o.push('<defs>' +
+        '<pattern id="tb-v1" width="2" height="2" patternUnits="userSpaceOnUse"><rect width="1" height="2" fill="#fff"/><rect x="1" width="1" height="2" fill="#000"/></pattern>' +
+        '<pattern id="tb-h1" width="2" height="2" patternUnits="userSpaceOnUse"><rect width="2" height="1" fill="#fff"/><rect y="1" width="2" height="1" fill="#000"/></pattern>' +
+        '<pattern id="tb-v2" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="4" fill="#fff"/><rect x="2" width="2" height="4" fill="#000"/></pattern>' +
+        '<pattern id="tb-h2" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#fff"/><rect y="2" width="4" height="2" fill="#000"/></pattern>' +
+        '</defs>');
+      ['tb-v1', 'tb-h1', 'tb-v2', 'tb-h2'].forEach(function (id, n) {
+        r(m + n * (lw + 20), yl, lw, 90, 'url(#' + id + ')');
+        t(m + n * (lw + 20) + lw / 2, yl + 120, labels[n], 22);
+      });
+    }
+    return svgEnd(o, W, H);
+  }
+
+  function svgEnd(o, W, H) {
+    o.push('<text x="' + (W - 20) + '" y="' + (H - 20) + '" font-size="22" fill="#fff" text-anchor="end">' + W + ' × ' + H + '</text>');
+    return '<svg class="id-svg" xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H +
+      '" font-family="Source Sans 3, Arial, sans-serif" font-weight="700">' + o.join('') + '</svg>';
+  }
+
+  // Liggend: zwart- en witniveau links en rechts naast het infovak, grijstrappen en verloop onderin.
+  function testbeeldLiggend(o, r, t, W, H, m) {
+    var pw = 300, py = 330, ph = 380;
+    r(m, py, pw, ph, '#000');
+    r(m + pw / 2 - 50, py + 60, 100, 100, 'rgb(5,5,5)');
+    r(m + pw / 2 - 50, py + 220, 100, 100, 'rgb(10,10,10)');
+    t(m + pw / 2, py + ph + 34, 'ZWART 2% · 4%', 22);
+    r(W - m - pw, py, pw, ph, '#fff');
+    r(W - m - pw / 2 - 50, py + 60, 100, 100, 'rgb(250,250,250)');
+    r(W - m - pw / 2 - 50, py + 220, 100, 100, 'rgb(245,245,245)');
+    t(W - m - pw / 2, py + ph + 34, 'WIT 98% · 96%', 22);
+    var yb = H - 230, steps = 11, sw = (W - 2 * m) / steps;
+    for (var k = 0; k < steps; k++) {
+      var v = Math.round(k * 255 / (steps - 1));
+      r(m + k * sw, yb, sw, 70, 'rgb(' + v + ',' + v + ',' + v + ')');
+      t(m + k * sw + sw / 2, yb + 96, (k * 10) + '%', 22);
+    }
+    t(m, yb - 14, 'GRIJSTRAPPEN 0–100%', 24, '#fff', 'start');
+    o.push('<defs><linearGradient id="tb-ramp"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>');
+    r(m, yb + 115, W - 2 * m, 50, 'url(#tb-ramp)');
+    t(m, H - 20, 'VERLOOP (strepen = banding)', 22, '#fff', 'start');
+    return '';
+  }
+
   function showIdentify(info) {
     var active = info && Date.parse(info.until) > nowMs();
     if (!active) {
@@ -684,16 +801,19 @@
       ['Browserbeeld', window.innerWidth + ' × ' + window.innerHeight + ' px' +
         (window.devicePixelRatio && window.devicePixelRatio !== 1 ? ' (×' + window.devicePixelRatio + ')' : '')]
     ];
-    var html = '<div class="id-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
-      '<div class="id-corner tl"></div><div class="id-corner tr"></div><div class="id-corner bl"></div><div class="id-corner br"></div>' +
-      '<div class="id-box"><div class="id-label">TESTBEELD</div><div class="id-name">' + esc(info.name) + '</div><table>';
+    var html = testbeeldSvg(state.screen.orientation === 'landscape') +
+      '<div class="id-box"><div class="id-label">TESTBEELD</div><div class="id-name">' + esc(info.name) + '</div>' +
+      '<div class="id-clock"></div><table>';
     for (var i = 0; i < rows.length; i++) {
       html += '<tr><th>' + esc(rows[i][0]) + '</th><td>' + esc(rows[i][1]) + '</td></tr>';
     }
-    html += '</table><div class="id-left"></div></div><div class="id-arrow">▲ boven</div>';
+    html += '</table><div class="id-left"></div></div>';
     identifyEl.innerHTML = html;
     var left = identifyEl.querySelector('.id-left');
+    var clockEl = identifyEl.querySelector('.id-clock');
     function tick() {
+      var t = theaterNow();
+      clockEl.textContent = hhmm(t) + ':' + pad(t.getUTCSeconds());
       var sec = Math.round((Date.parse(info.until) - nowMs()) / 1000);
       if (sec <= 0) { return showIdentify(null); }
       left.textContent = sec > 600 ? 'Uitzetten in het beheer: Schermen › Testbeeld uit'
