@@ -22,4 +22,7 @@ urlpatterns = [
 if settings.DEBUG:
     from django.conf.urls.static import static
 
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    from signage import rangeserve
+
+    # Lokaal zonder nginx: met byte ranges, anders spelen video's niet af op Samsung-schermen
+    urlpatterns += static(settings.MEDIA_URL, view=rangeserve.serve, document_root=settings.MEDIA_ROOT)

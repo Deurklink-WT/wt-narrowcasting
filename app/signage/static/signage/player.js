@@ -163,14 +163,17 @@
     v.setAttribute('muted', '');
     v.preload = 'auto';
     var started = false;
+    // Vangnet: laadt de video niet binnen 15 seconden, dan overslaan (anders blijft het scherm hangen).
+    var waakhond = setTimeout(function () { if (!started) { started = true; done(null); } }, 15000);
     v.oncanplay = function () {
       if (started) { return; }
       started = true;
+      clearTimeout(waakhond);
       var p = v.play();
       if (p && p.catch) { p.catch(function () { /* autoplay geweigerd */ }); }
       done(v);
     };
-    v.onerror = function () { if (!started) { started = true; done(null); } else { onEnded(); } };
+    v.onerror = function () { clearTimeout(waakhond); if (!started) { started = true; done(null); } else { onEnded(); } };
     v.onended = function () { onEnded(); };
     v.src = item.src;
   }
