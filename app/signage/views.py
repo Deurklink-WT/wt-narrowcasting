@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 
 from . import ov, rss, tizenpkg, yesplan
-from .models import ContentItem, Screen, Sjabloon
+from .models import ContentItem, Screen, Sjabloon, Slideshow
 
 _HERE = Path(__file__).resolve().parent
 
@@ -91,6 +91,55 @@ def serialize_item(item, request):
     return data
 
 
+def _dia_payload(parent, dia, request, nr):
+    """Eén dia van een slideshow als gewoon item voor de player, met de planning van de slideshow."""
+    show = parent.slideshow
+    if dia.inhoud_id:
+        bron = dia.inhoud
+        if not bron.is_active:
+            return None
+        data = serialize_item(bron, request)
+        data["duration"] = dia.duur or bron.duration or show.standaard_duur
+        data["modified"] = f"{data['modified']}|{bron.modified.isoformat()}"
+    else:
+        mf = dia.media
+        video = mf.kind == "video"
+        data = {
+            "kind": ContentItem.KIND_VIDEO if video else ContentItem.KIND_IMAGE,
+            "title": mf.title,
+            "duration": dia.duur or (0 if video else show.standaard_duur),
+            "src": request.build_absolute_uri(mf.file.url),
+            "url": "",
+            "modified": mf.created.isoformat(),
+        }
+    data.update({
+        "id": f"s{parent.pk}-{dia.pk}-{nr}",
+        "start": timezone.localtime(parent.start).isoformat() if parent.start else None,
+        "end": timezone.localtime(parent.end).isoformat() if parent.end else None,
+        "weekdays": parent.weekdays or "1234567",
+        "time_from": parent.time_from.strftime("%H:%M") if parent.time_from else None,
+        "time_to": parent.time_to.strftime("%H:%M") if parent.time_to else None,
+    })
+    data["modified"] = f"{data['modified']}|{parent.modified.isoformat()}|{show.modified.isoformat()}"
+    return data
+
+
+def playlist_payload(items, request):
+    """Items voor de player; een slideshow wordt uitgeklapt in zijn dia's, op zijn plek in de volgorde."""
+    out = []
+    for item in items:
+        if item.kind == ContentItem.KIND_SLIDESHOW:
+            if not item.slideshow_id:
+                continue
+            for nr, dia in enumerate(item.slideshow.dias.select_related("media", "inhoud").all()):
+                d = _dia_payload(item, dia, request, nr)
+                if d:
+                    out.append(d)
+        else:
+            out.append(serialize_item(item, request))
+    return out
+
+
 def items_for_screen(screen):
     now = timezone.now()
     qs = (
@@ -101,7 +150,7 @@ def items_for_screen(screen):
         # items die binnen een dag starten alvast meesturen, de player bewaakt de exacte tijd
         .filter(Q(start__isnull=True) | Q(start__lte=now + timedelta(days=1)))
         .distinct()
-        .select_related("media", "sjabloon__media", "rss_feed")
+        .select_related("media", "sjabloon__media", "rss_feed", "slideshow")
         .order_by("order", "title")
     )
     return list(qs)
@@ -166,7 +215,7 @@ def api_playlist(request, key):
             "screen": _screen_payload(screen),
             "player_version": PLAYER_VERSION,
             "server_time": timezone.localtime().isoformat(),
-            "items": [serialize_item(i, request) for i in items],
+            "items": playlist_payload(items, request),
         }
     )
 
@@ -290,15 +339,53 @@ def api_sjabloon(request, pk):
 def api_preview(request, pk):
     item = get_object_or_404(ContentItem, pk=pk)
     orientation = request.GET.get("orientation", "portrait")
-    data = serialize_item(item, request)
+    items = playlist_payload([item], request)
     # In het voorbeeld de planning negeren
-    data.update({"start": None, "end": None, "weekdays": "1234567", "time_from": None, "time_to": None})
+    for data in items:
+        data.update({"start": None, "end": None, "weekdays": "1234567", "time_from": None, "time_to": None})
     return JsonResponse(
         {
             "screen": {"name": "Voorbeeld", "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
             "player_version": PLAYER_VERSION,
             "server_time": timezone.localtime().isoformat(),
-            "items": [data],
+            "items": items,
+        }
+    )
+
+
+@staff_member_required
+@never_cache
+def slideshow_preview(request, pk):
+    show = get_object_or_404(Slideshow, pk=pk)
+    orientation = request.GET.get("orientation", "portrait")
+    return render(
+        request,
+        "signage/player.html",
+        {
+            "screen": None,
+            "config": {
+                "api": f"/api/slideshow/{show.pk}/?orientation={orientation}",
+                "screen": {"name": show.name, "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
+                "player_version": PLAYER_VERSION,
+                "preview": True,
+            },
+        },
+    )
+
+
+@staff_member_required
+@never_cache
+def api_slideshow(request, pk):
+    show = get_object_or_404(Slideshow, pk=pk)
+    orientation = request.GET.get("orientation", "portrait")
+    tijdelijk = ContentItem(pk=0, title=show.name, kind=ContentItem.KIND_SLIDESHOW, slideshow=show,
+                            modified=show.modified)
+    return JsonResponse(
+        {
+            "screen": {"name": show.name, "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
+            "player_version": PLAYER_VERSION,
+            "server_time": timezone.localtime().isoformat(),
+            "items": playlist_payload([tijdelijk], request),
         }
     )
 

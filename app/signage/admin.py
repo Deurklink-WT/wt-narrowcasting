@@ -16,7 +16,7 @@ from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
 
 from .media import IMAGE_EXT, VIDEO_EXT
-from .models import WEEKDAY_CHOICES, ContentItem, MediaFile, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
+from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaFile, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
 
 def _netwerk_adressen():
     """IPv4-adressen van de netwerkkaarten van deze computer (zonder 127.x). Leeg als het niet lukt."""
@@ -479,6 +479,8 @@ class ContentItemForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         kind = data.get("kind")
+        if kind == ContentItem.KIND_SLIDESHOW and not data.get("slideshow"):
+            self.add_error("slideshow", "Kies een slideshow (maak er een bij Slideshows).")
         upload = data.get("file")
         chosen = data.get("media")
         ext = Path(upload.name).suffix.lower() if upload else ""
@@ -538,7 +540,7 @@ class ContentItemAdmin(Strak):
     actions = ["duplicate"]
     fieldsets = [
         (None, {"fields": ["title", "kind", "is_active", "preview_links"]}),
-        ("Inhoud", {"fields": ["sjabloon", "voorstelling", "media", "file", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
+        ("Inhoud", {"fields": ["slideshow", "sjabloon", "voorstelling", "media", "file", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
         (
             "Teksten",
             {"fields": ["kicker", "heading", "subheading", "info_rows", "arrow"], "classes": ["collapse"]},
@@ -790,45 +792,49 @@ class MeerdereBestandenField(forms.FileField):
         return [single(data, initial)]
 
 
-class SlideshowVelden(forms.Form):
-    """Bestanden meteen als slideshow op schermgroepen zetten: elk bestand wordt een content-item."""
-    groepen = forms.ModelMultipleChoiceField(
-        label="Meteen als slideshow tonen op", queryset=ScreenGroup.objects.none(), required=False,
-        widget=forms.CheckboxSelectMultiple,
-        help_text="Leeg laten = alleen in de mediabibliotheek zetten.",
+class AanSlideshowVelden(forms.Form):
+    """Bestanden meteen in een slideshow zetten (bestaande of nieuwe)."""
+    slideshow = forms.ModelChoiceField(
+        label="Toevoegen aan slideshow", queryset=Slideshow.objects.all(), required=False,
+        empty_label="– geen, alleen in Media zetten –",
     )
-    seconden = forms.IntegerField(label="Seconden per dia", min_value=2, max_value=600, initial=8, required=False)
+    nieuwe_slideshow = forms.CharField(
+        label="of nieuwe slideshow", required=False, max_length=150,
+        widget=forms.TextInput(attrs={"placeholder": "naam, bijv. Kerst 2026"}),
+    )
 
-    def clean_seconden(self):
-        return self.cleaned_data.get("seconden") or 8
+    def clean(self):
+        data = super().clean()
+        naam = (data.get("nieuwe_slideshow") or "").strip()
+        if naam and data.get("slideshow"):
+            self.add_error("nieuwe_slideshow", "Kies een bestaande slideshow óf vul een nieuwe naam in.")
+        elif naam and Slideshow.objects.filter(name__iexact=naam).exists():
+            self.add_error("nieuwe_slideshow", "Die naam bestaat al; kies hem hierboven.")
+        return data
 
-    def __init__(self, *args, user=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["groepen"].queryset = allowed_groups(user).order_by("name") if user else ScreenGroup.objects.none()
+    def gekozen_slideshow(self):
+        naam = (self.cleaned_data.get("nieuwe_slideshow") or "").strip()
+        if naam:
+            return Slideshow.objects.create(name=naam)
+        return self.cleaned_data.get("slideshow")
 
 
-def maak_slideshow(mediafiles, groepen, seconden, user):
-    """Per mediabestand een content-item op deze groepen, in de gekozen volgorde. Geeft het aantal terug."""
+def voeg_toe_aan_slideshow(mediafiles, show):
+    """Achteraan in de slideshow, in de gegeven volgorde. Geeft het aantal toegevoegde dia's terug."""
+    laatste = show.dias.order_by("-volgorde").values_list("volgorde", flat=True).first() or 0
     n = 0
-    for i, mf in enumerate(mediafiles):
-        item = ContentItem.objects.create(
-            title=mf.title[:150] or f"Dia {i + 1}",
-            kind=ContentItem.KIND_VIDEO if mf.kind == "video" else ContentItem.KIND_IMAGE,
-            media=mf,
-            duration=0 if mf.kind == "video" else seconden,
-            order=100 + i,
-            created_by=user,
-        )
-        item.groups.set(groepen)
+    for mf in mediafiles:
+        laatste += 10
+        Dia.objects.create(slideshow=show, media=mf, volgorde=laatste)
         n += 1
     return n
 
 
-class UploadForm(SlideshowVelden):
+class UploadForm(AanSlideshowVelden):
     bestanden = MeerdereBestandenField(label="Bestanden")
     tags = forms.CharField(label="Labels", required=False,
                            widget=forms.TextInput(attrs={"placeholder": "bijv. horeca, kerst"}))
-    field_order = ["bestanden", "tags", "groepen", "seconden"]
+    field_order = ["bestanden", "tags", "slideshow", "nieuwe_slideshow"]
 
     def clean_bestanden(self):
         from . import media
@@ -849,24 +855,24 @@ class MediaFileAdmin(Strak):
     search_fields = ["title", "tags"]
     readonly_fields = ["preview", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
     list_per_page = 50
-    actions = ["als_slideshow"]
+    actions = ["aan_slideshow"]
 
-    @admin.action(description="Als slideshow op een schermgroep zetten")
-    def als_slideshow(self, request, queryset):
-        if not request.user.has_perm("signage.add_contentitem"):
+    @admin.action(description="Toevoegen aan een slideshow")
+    def aan_slideshow(self, request, queryset):
+        if not request.user.has_perm("signage.change_slideshow"):
             raise PermissionDenied
-        form = SlideshowVelden(request.POST if "slideshow" in request.POST else None, user=request.user)
-        if "slideshow" in request.POST and form.is_valid():
-            groepen = form.cleaned_data["groepen"]
-            if not groepen:
-                form.add_error("groepen", "Kies minstens één schermgroep.")
+        form = AanSlideshowVelden(request.POST if "slideshow_kiezen" in request.POST else None)
+        if "slideshow_kiezen" in request.POST and form.is_valid():
+            show = form.gekozen_slideshow()
+            if not show:
+                form.add_error("slideshow", "Kies een slideshow of vul een nieuwe naam in.")
             else:
-                n = maak_slideshow(queryset.order_by("title"), groepen, form.cleaned_data["seconden"], request.user)
-                self.message_user(request, f"{n} dia('s) op {', '.join(g.name for g in groepen)} gezet.", messages.SUCCESS)
-                return HttpResponseRedirect(reverse("admin:signage_contentitem_changelist"))
+                n = voeg_toe_aan_slideshow(queryset.order_by("title"), show)
+                self.message_user(request, f"{n} dia('s) toegevoegd aan {show.name}.", messages.SUCCESS)
+                return HttpResponseRedirect(reverse("admin:signage_slideshow_change", args=[show.pk]))
         context = {
             **self.admin_site.each_context(request),
-            "title": "Als slideshow tonen",
+            "title": "Toevoegen aan een slideshow",
             "opts": self.model._meta,
             "form": form,
             "bestanden": queryset.order_by("title"),
@@ -952,20 +958,19 @@ class MediaFileAdmin(Strak):
     def upload_view(self, request):
         if not self.has_add_permission(request):
             raise PermissionDenied
-        form = UploadForm(request.POST or None, request.FILES or None, user=request.user)
+        form = UploadForm(request.POST or None, request.FILES or None)
         if request.method == "POST" and form.is_valid():
             nieuw = []
             for f in form.cleaned_data["bestanden"]:
                 mf = MediaFile(file=f, tags=form.cleaned_data["tags"], uploaded_by=request.user)
                 mf.save()
                 nieuw.append(mf)
-            groepen = form.cleaned_data["groepen"]
-            if groepen:
-                maak_slideshow(nieuw, groepen, form.cleaned_data["seconden"], request.user)
-                namen = ", ".join(g.name for g in groepen)
-                self.message_user(request, f"{len(nieuw)} bestand(en) toegevoegd en als slideshow op {namen} gezet.",
+            show = form.gekozen_slideshow()
+            if show:
+                voeg_toe_aan_slideshow(nieuw, show)
+                self.message_user(request, f"{len(nieuw)} bestand(en) toegevoegd aan Media en aan slideshow {show.name}.",
                                   messages.SUCCESS)
-                return HttpResponseRedirect(reverse("admin:signage_contentitem_changelist"))
+                return HttpResponseRedirect(reverse("admin:signage_slideshow_change", args=[show.pk]))
             self.message_user(request, f"{len(nieuw)} bestand(en) toegevoegd aan Media.", messages.SUCCESS)
             return HttpResponseRedirect(reverse("admin:signage_mediafile_changelist"))
         context = {
@@ -1096,7 +1101,8 @@ def _link(name, url):
 
 
 # Volgorde binnen het blok Narrowcasting
-NARROWCASTING_VOLGORDE = ["Agenda", "ContentItem", "Sjabloon", "MediaFile", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"]
+# De route: Agenda (overzicht) › Planning (wat, waar, wanneer) › Slideshows › Media › Sjablonen, daarna de schermen.
+NARROWCASTING_VOLGORDE = ["Agenda", "ContentItem", "Slideshow", "MediaFile", "Sjabloon", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"]
 
 
 def _app_list_met_agenda(request, app_label=None):
@@ -1126,3 +1132,61 @@ def _app_list_met_agenda(request, app_label=None):
 
 
 admin.site.get_app_list = _app_list_met_agenda
+
+
+class DiaInline(admin.TabularInline):
+    model = Dia
+    extra = 1
+    fields = ["volgorde", "media", "inhoud", "duur", "dia_voorbeeld"]
+    readonly_fields = ["dia_voorbeeld"]
+    autocomplete_fields = ["media"]
+    classes = ["wt-dias"]
+
+    @admin.display(description="")
+    def dia_voorbeeld(self, obj):
+        if obj and obj.media_id and obj.media.kind == "image":
+            return format_html('<img src="{}" style="max-height:60px;max-width:110px">', obj.media.file.url)
+        if obj and obj.inhoud_id:
+            return obj.inhoud.get_kind_display()
+        return ""
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "inhoud":
+            kwargs["queryset"] = ContentItem.objects.exclude(kind=ContentItem.KIND_SLIDESHOW).order_by("title")
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+
+@admin.register(Slideshow)
+class SlideshowAdmin(Strak):
+    list_display = ["name", "aantal", "ingepland", "voorbeeld"]
+    search_fields = ["name"]
+    fields = ["name", "standaard_duur", "notes", "voorbeeld"]
+    readonly_fields = ["voorbeeld"]
+    inlines = [DiaInline]
+
+    class Media:
+        js = ["signage/admin-dias.js"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("dias", "items__groups", "items__screens")
+
+    @admin.display(description="dia's")
+    def aantal(self, obj):
+        return obj.dias.count()
+
+    @admin.display(description="ingepland op")
+    def ingepland(self, obj):
+        namen = sorted({g.name for i in obj.items.all() for g in i.groups.all()} |
+                       {s.name for i in obj.items.all() for s in i.screens.all()})
+        if namen:
+            return ", ".join(namen)
+        return format_html('<a href="{}?kind=slideshow&slideshow={}&title={}">nog nergens: inplannen</a>',
+                           reverse("admin:signage_contentitem_add"), obj.pk, obj.name)
+
+    @admin.display(description="voorbeeld")
+    def voorbeeld(self, obj):
+        if not obj or not obj.pk:
+            return "Verschijnt na opslaan."
+        url = reverse("slideshow_preview", args=[obj.pk])
+        return format_html('<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
+                           '<a href="{0}?orientation=landscape" target="_blank">liggend</a>', url)

@@ -11,10 +11,13 @@
       sjabloon: kind === 'template',
       voorstelling: kind === 'template',
       media: kind === 'image' || kind === 'video' || kind === 'template',
-      file: kind === 'image' || kind === 'video' || kind === 'template',
+      file: false,  // uploaden gaat via Media (één plek voor alle bestanden)
       url: kind === 'webpage',
       rss_feed: kind === 'rss',
-      rss_count: kind === 'rss' || kind === 'ov'
+      rss_count: kind === 'rss' || kind === 'ov',
+      slideshow: kind === 'slideshow',
+      duration: kind !== 'slideshow',
+      orientation: true
     };
     Object.keys(show).forEach(function (k) { var r = row(k); if (r) { r.style.display = show[k] ? '' : 'none'; } });
     var tpl = fieldset('heading');

@@ -281,7 +281,7 @@ class MDCTests(TestCase):
         self.assertEqual([a["app_label"] for a in apps], ["signage", "yesplan", "auth"])
         self.assertEqual([m["object_name"] for m in apps[1]["models"]], ["YesplanSettings", "YesplanZaal"])
         narrowcasting = [m["object_name"] for m in apps[0]["models"]]
-        self.assertEqual(narrowcasting, ["Agenda", "ContentItem", "Sjabloon", "MediaFile", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"])
+        self.assertEqual(narrowcasting, ["Agenda", "ContentItem", "Slideshow", "MediaFile", "Sjabloon", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"])
 
 
 class AgendaVerplaatsTests(TestCase):
@@ -733,16 +733,53 @@ class ZaalVolgordeTests(TestCase):
 
 
 class SlideshowTests(TestCase):
-    def test_maak_slideshow(self):
-        from django.contrib.auth.models import User
+    def test_voeg_toe_aan_slideshow(self):
+        from .admin import voeg_toe_aan_slideshow
+        from .models import MediaFile, Slideshow
 
-        from .admin import maak_slideshow
-        from .models import MediaFile
-
-        g = ScreenGroup.objects.create(name="Artiesteningang")
+        show = Slideshow.objects.create(name="Kerst")
         a = MediaFile.objects.create(title="poster a", file="media/a.jpg", kind="image", width=1, height=1, size=1)
         b = MediaFile.objects.create(title="film b", file="media/b.mp4", kind="video", width=1, height=1, size=1)
-        user = User.objects.create_superuser("x", "", "x")
-        self.assertEqual(maak_slideshow([a, b], [g], 8, user), 2)
-        items = list(ContentItem.objects.filter(groups=g).order_by("order"))
-        self.assertEqual([(i.title, i.kind, i.duration) for i in items], [("poster a", "image", 8), ("film b", "video", 0)])
+        self.assertEqual(voeg_toe_aan_slideshow([a], show), 1)
+        self.assertEqual(voeg_toe_aan_slideshow([b], show), 1)
+        self.assertEqual([d.media.title for d in show.dias.all()], ["poster a", "film b"])
+
+
+class SlideshowMenuTests(TestCase):
+    def setUp(self):
+        from .models import Dia, MediaFile, Slideshow
+
+        self.groep = ScreenGroup.objects.create(name="Artiesteningang")
+        self.screen = Screen.objects.create(name="Artiesteningang", key="ai", group=self.groep, orientation="landscape")
+        self.show = Slideshow.objects.create(name="Kerst", standaard_duur=6)
+        self.foto = MediaFile.objects.create(title="poster", file="media/p.jpg", kind="image", width=1, height=1, size=1)
+        self.overzicht = ContentItem.objects.create(title="Dagoverzicht", kind="dayoverview", duration=20)
+        Dia.objects.create(slideshow=self.show, volgorde=20, inhoud=self.overzicht)
+        Dia.objects.create(slideshow=self.show, volgorde=10, media=self.foto)
+        item = ContentItem.objects.create(title="Kerst", kind="slideshow", slideshow=self.show, time_from="08:00", time_to="12:00")
+        item.groups.set([self.groep])
+
+    def test_uitgeklapt_in_player(self):
+        items = self.client.get("/api/player/ai/").json()["items"]
+        self.assertEqual([(i["kind"], i["duration"]) for i in items], [("image", 6), ("dayoverview", 20)])
+        self.assertTrue(all(i["time_from"] == "08:00" for i in items))
+        self.assertEqual(len({i["id"] for i in items}), 2)
+
+    def test_dia_moet_een_keuze_hebben(self):
+        from django.core.exceptions import ValidationError
+
+        from .models import Dia
+
+        with self.assertRaises(ValidationError):
+            Dia(slideshow=self.show).full_clean()
+        with self.assertRaises(ValidationError):
+            Dia(slideshow=self.show, media=self.foto, inhoud=self.overzicht).full_clean()
+
+    def test_beheer_en_voorbeeld(self):
+        from django.contrib.auth.models import User
+
+        self.client.force_login(User.objects.create_superuser("b", "", "b"))
+        self.assertEqual(self.client.get(f"/beheer/signage/slideshow/{self.show.pk}/change/").status_code, 200)
+        self.assertEqual(self.client.get("/beheer/signage/slideshow/").status_code, 200)
+        self.assertEqual(self.client.get(f"/voorbeeld/slideshow/{self.show.pk}/").status_code, 200)
+        self.assertEqual(len(self.client.get(f"/api/slideshow/{self.show.pk}/").json()["items"]), 2)

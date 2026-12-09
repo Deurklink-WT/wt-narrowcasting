@@ -373,7 +373,9 @@ class ContentItem(models.Model):
     KIND_DAYOVERVIEW = "dayoverview"
     KIND_RSS = "rss"
     KIND_OV = "ov"
+    KIND_SLIDESHOW = "slideshow"
     KIND_CHOICES = [
+        (KIND_SLIDESHOW, "Slideshow (gemaakt bij Slideshows)"),
         (KIND_IMAGE, "Afbeelding (JPG/PNG)"),
         (KIND_VIDEO, "Video (MP4)"),
         (KIND_WEBPAGE, "Webpagina"),
@@ -393,6 +395,10 @@ class ContentItem(models.Model):
         blank=True,
         help_text="Komt na opslaan vanzelf ook in Media te staan.",
     )
+    slideshow = models.ForeignKey(
+        "Slideshow", verbose_name="slideshow", null=True, blank=True, on_delete=models.PROTECT, related_name="items",
+        help_text="Bij slideshow: kies welke. De dia's spelen na elkaar af, met de planning hieronder.",
+    )
     sjabloon = models.ForeignKey(
         Sjabloon, verbose_name="sjabloon", null=True, blank=True, on_delete=models.PROTECT, related_name="items",
         limit_choices_to={"is_active": True},
@@ -400,7 +406,7 @@ class ContentItem(models.Model):
     )
     media = models.ForeignKey(
         MediaFile, verbose_name="uit de mediabibliotheek", null=True, blank=True, on_delete=models.PROTECT,
-        related_name="items", help_text="Kies een afbeelding of video uit Media, of upload hieronder een nieuw bestand.",
+        related_name="items", help_text="Kies een afbeelding of video uit Media. Nieuwe bestanden upload je eerst bij Media.",
     )
     yesplan_event = models.CharField("voorstelling (Yesplan-id)", max_length=64, blank=True, editable=False)
     yesplan_day = models.DateField("dag van de voorstelling", null=True, blank=True, editable=False)
@@ -478,8 +484,8 @@ class ContentItem(models.Model):
     modified = models.DateTimeField("gewijzigd", auto_now=True)
 
     class Meta:
-        verbose_name = "inhoud"
-        verbose_name_plural = "inhoud"
+        verbose_name = "planning"
+        verbose_name_plural = "planning"
         ordering = ["order", "title"]
         permissions = [("manage_all_content", "Mag inhoud op alle schermgroepen plaatsen")]
 
@@ -656,3 +662,51 @@ class OVSettings(models.Model):
     def save(self, *args, **kwargs):
         self.pk = 1
         super().save(*args, **kwargs)
+
+
+class Slideshow(models.Model):
+    """Een reeks dia's die na elkaar afspelen. Een dia is een mediabestand of een bestaand content-item
+    (bijv. het dagoverzicht of een sjabloon). Inplannen doe je bij Content met soort 'Slideshow'."""
+
+    name = models.CharField("naam", max_length=150, unique=True)
+    standaard_duur = models.PositiveIntegerField(
+        "seconden per dia", default=8, help_text="Voor afbeeldingen zonder eigen tijd. Video's spelen helemaal af."
+    )
+    notes = models.TextField("notities", blank=True)
+    modified = models.DateTimeField("gewijzigd", auto_now=True)
+
+    class Meta:
+        verbose_name = "slideshow"
+        verbose_name_plural = "slideshows"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Dia(models.Model):
+    slideshow = models.ForeignKey(Slideshow, on_delete=models.CASCADE, related_name="dias")
+    volgorde = models.PositiveIntegerField("volgorde", default=0)
+    media = models.ForeignKey(
+        MediaFile, verbose_name="mediabestand", null=True, blank=True, on_delete=models.PROTECT, related_name="dias",
+    )
+    inhoud = models.ForeignKey(
+        ContentItem, verbose_name="of content (overzicht, sjabloon, webpagina)", null=True, blank=True,
+        on_delete=models.CASCADE, related_name="als_dia", limit_choices_to=~models.Q(kind="slideshow"),
+    )
+    duur = models.PositiveIntegerField(
+        "seconden", null=True, blank=True, help_text="Leeg = standaard van de slideshow (of de tijdsduur van de content).",
+    )
+
+    class Meta:
+        verbose_name = "dia"
+        verbose_name_plural = "dia's"
+        ordering = ["volgorde", "pk"]
+
+    def __str__(self):
+        return str(self.media or self.inhoud or "lege dia")
+
+    def clean(self):
+        super().clean()
+        if bool(self.media_id) == bool(self.inhoud_id):
+            raise ValidationError("Kies per dia óf een mediabestand óf content.")

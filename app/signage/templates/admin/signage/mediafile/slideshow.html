@@ -4,16 +4,15 @@
 {% endblock %}
 {% block content %}
 <div id="content-main" class="wt-zoeken">
-  <p>Deze {{ bestanden|length }} bestand(en) worden elk een dia, in deze volgorde:</p>
+  <p>Deze {{ bestanden|length }} bestand(en) komen elk als dia achteraan in de slideshow:</p>
   <ol>{% for b in bestanden %}<li>{{ b.title }}{% if b.kind == "video" %} (video, speelt helemaal af){% endif %}</li>{% endfor %}</ol>
   <form method="post">{% csrf_token %}
     {% for b in bestanden %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ b.pk }}">{% endfor %}
-    <input type="hidden" name="action" value="als_slideshow">
-    <p><b>Tonen op</b></p>
-    {{ form.groepen }}
-    {{ form.groepen.errors }}
-    <p><label>{{ form.seconden.label }} {{ form.seconden }}</label> {{ form.seconden.errors }}</p>
-    <button type="submit" name="slideshow" value="1" class="button default">Slideshow maken</button>
+    <input type="hidden" name="action" value="aan_slideshow">
+    {{ form.non_field_errors }}
+    <p><label>{{ form.slideshow.label }} {{ form.slideshow }}</label> {{ form.slideshow.errors }}</p>
+    <p><label>{{ form.nieuwe_slideshow.label }} {{ form.nieuwe_slideshow }}</label> {{ form.nieuwe_slideshow.errors }}</p>
+    <button type="submit" name="slideshow_kiezen" value="1" class="button default">Toevoegen</button>
   </form>
 </div>
 {% endblock %}

@@ -69,9 +69,18 @@ De server start na een herstart van de container of Proxmox vanzelf weer op.
 
 ## Dagelijks gebruik
 
-**Content toevoegen**: Beheer → Content → *content-item toevoegen*. Kies de soort, upload het bestand,
-kies bij *Waar* de schermgroep(en) en eventueel bij *Wanneer* de planning. Na opslaan staat het binnen
-een minuut op het scherm. Met de links bij *Voorbeeld* zie je het item staand of liggend.
+**Zo werkt het beheer** (menu links, van boven naar beneden):
+
+1. **Agenda**: wat staat wanneer op welk scherm, samen met de voorstellingen uit Yesplan.
+2. **Planning**: wat speelt waar (schermgroep of los scherm) en wanneer (periode, dagen, dagelijkse tijden).
+   Kies hier een slideshow, of één los onderdeel: dagoverzicht, sjabloon, webpagina, RSS, OV-info, afbeelding of video.
+3. **Slideshows**: een reeks dia's die na elkaar afspelen. Een dia is een bestand uit Media of een onderdeel uit
+   Planning (bijv. het dagoverzicht). Volgorde: slepen aan ☰. Bekijken via *voorbeeld*, inplannen via *nog nergens: inplannen*.
+4. **Media**: alle afbeeldingen en video's. *Meerdere bestanden uploaden* kan ze meteen in een slideshow zetten;
+   bestaande bestanden aanvinken → actie *Toevoegen aan een slideshow*.
+5. **Sjablonen**: de huisstijl-opmaak voor bewegwijzering, mededelingen, menukaarten enz.
+
+Na opslaan staat het binnen een minuut op het scherm.
 
 Tips voor bestanden:
 - Staand: 1080 × 1920 pixels. Liggend: 1920 × 1080.

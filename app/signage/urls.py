@@ -14,6 +14,8 @@ urlpatterns = [
     path("api/sjabloon/<int:pk>/", views.api_sjabloon, name="api_sjabloon"),
     path("api/dagoverzicht/", views.api_dayoverview, name="api_dayoverview"),
     path("beheer-hulp/yesplan-velden/", views.yesplan_explore, name="yesplan_explore"),
+    path("voorbeeld/slideshow/<int:pk>/", views.slideshow_preview, name="slideshow_preview"),
+    path("api/slideshow/<int:pk>/", views.api_slideshow, name="api_slideshow"),
     path("gezond/", views.health, name="health"),
     # Kort adres om met de afstandsbediening in te typen: http://server/artiesteningang
     # Moet als laatste staan, zodat beheer/, api/ enz. altijd voorgaan.
