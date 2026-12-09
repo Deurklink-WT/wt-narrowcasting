@@ -159,3 +159,7 @@ body.popup #content > h1 { display: none; }
 .field-weekdays div[id^="id_weekdays"] > div, .field-weekdays ul li { flex: none; width: auto !important; }
 .field-groups .selector select, .field-screens .selector select { height: 10em !important; }
 .field-weekdays #id_weekdays label { width: auto !important; min-width: 0 !important; padding: 0 !important; float: none !important; display: inline-flex; gap: 3px; align-items: center; }
+
+/* Menu zonder '+ Toevoegen' achter elk onderdeel; toevoegen kan op de pagina van het onderdeel zelf. */
+tr[class*="model-"] a.addlink { display: none; }
+#nav-sidebar tr[class*="model-"] td:empty { display: none; }
