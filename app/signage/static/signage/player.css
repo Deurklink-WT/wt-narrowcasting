@@ -89,7 +89,7 @@ html, body {
 .ov-clock { position: absolute; right: 50px; top: 40px; font-size: 96px; font-weight: 800; }
 .ov-title { position: absolute; left: 50px; bottom: 40px; font-size: 64px; font-weight: 800; }
 .ov-date { position: absolute; right: 50px; bottom: 50px; font-size: 38px; }
-.ov-list { position: absolute; left: 0; right: 0; top: 330px; bottom: 130px; padding: 10px 50px; }
+.ov-list { position: absolute; left: 0; right: 0; top: 330px; bottom: 130px; padding: 10px 50px; overflow: hidden; }
 .ov-event { padding: 30px 0 28px; }
 .ov-event + .ov-event { border-top: 3px dotted rgba(94, 29, 120, 0.55); }
 .ov-event.past { opacity: 0.4; }
@@ -106,12 +106,17 @@ html, body {
 }
 .ov-empty { font-size: 52px; font-weight: 700; padding: 80px 0; }
 .ov-foot { position: absolute; left: 50px; right: 50px; bottom: 44px; color: #fff; font-size: 30px; display: flex; justify-content: space-between; }
-#stage.landscape .ov-header { height: 220px; }
+/* Liggend: titel, datum en klok op één regel naast het logo, zodat de kopbalk laag blijft */
+#stage.landscape .ov-header { height: 170px; }
 #stage.landscape .ov-header .wt-logo { top: 30px; }
-#stage.landscape .ov-clock { top: 20px; font-size: 80px; }
-#stage.landscape .ov-title { bottom: 22px; font-size: 52px; left: 340px; }
-#stage.landscape .ov-date { bottom: 30px; }
-#stage.landscape .ov-list { top: 220px; display: flex; flex-wrap: wrap; align-content: flex-start; }
+#stage.landscape .ov-title,
+#stage.landscape .ov-date,
+#stage.landscape .ov-clock { top: 30px; bottom: auto; height: 110px; line-height: 110px; white-space: nowrap; }
+#stage.landscape .ov-title { left: 390px; font-size: 64px; }
+#stage.landscape .ov-clock { font-size: 80px; }
+#stage.landscape .ov-date { right: 330px; }
+#stage.landscape .ov-list { top: 170px; }
+#stage.landscape .ov-inner { display: flex; flex-wrap: wrap; align-content: flex-start; }
 #stage.landscape .ov-event { width: 50%; box-sizing: border-box; padding-right: 40px; border-top: 0; }
 #stage.landscape .ov-name { font-size: 48px; }
 #stage.landscape .ov-time b { font-size: 42px; }

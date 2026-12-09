@@ -382,15 +382,43 @@
     done(root);
   }
 
+  // Alle activiteiten van vandaag op één scherm; past het niet, dan wordt de lijst kleiner (zie fitOverview).
+  var OVERVIEW_MIN_SCALE = 0.5;
+
   function overviewPages(events) {
-    var per = state.screen.orientation === 'landscape' ? 4 : 6;
-    var now = nowMs();
-    // Afgelopen events alleen tonen als er ruimte is; anders eerst de komende.
-    var upcoming = events.filter(function (e) { return !e.end || Date.parse(e.end) >= now; });
-    var list = events.length <= per ? events : upcoming;
-    var pages = [];
-    for (var i = 0; i < list.length; i += per) { pages.push(list.slice(i, i + per)); }
-    return pages.length ? pages : [[]];
+    return [events];
+  }
+
+  function fitOverview(list, inner, events, render) {
+    function measure() {
+      function apply(f) {
+        inner.style.transformOrigin = '0 0';
+        inner.style.transform = f < 1 ? 'scale(' + f + ')' : '';
+        inner.style.width = f < 1 ? (100 / f) + '%' : '';
+        return inner.scrollHeight * f;
+      }
+      var cs = window.getComputedStyle(list);
+      var avail = list.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      if (apply(1) <= avail) { return 1; }
+      // Zoek de grootste schaal waarbij alles past (breder maken verandert ook de hoogte).
+      var lo = 0.3, hi = 1;
+      for (var i = 0; i < 10; i++) {
+        var mid = (lo + hi) / 2;
+        if (apply(mid) <= avail) { lo = mid; } else { hi = mid; }
+      }
+      apply(lo);
+      return lo;
+    }
+    var scale = measure();
+    if (scale < OVERVIEW_MIN_SCALE) {
+      // Te vol: laat afgelopen activiteiten weg, dan blijft de rest leesbaar.
+      var now = nowMs();
+      var upcoming = events.filter(function (e) { return !e.end || Date.parse(e.end) >= now; });
+      if (upcoming.length && upcoming.length < events.length) {
+        render(upcoming);
+        measure();
+      }
+    }
   }
 
   function timeBlock(label, value) {
@@ -424,11 +452,22 @@
 
     var pages = overviewPages(data.events || []);
     var page = 0;
+    var inner = el('div', 'ov-inner');
+    list.appendChild(inner);
     function showPage() {
-      list.innerHTML = '';
-      var events = pages[page];
+      renderEvents(pages[page]);
+      footRight.textContent = pages.length > 1 ? (page + 1) + ' / ' + pages.length : '';
+      // Meten kan pas als de pagina op het scherm staat (en de letters geladen zijn): een paar keer proberen.
+      [50, 400, 1500].forEach(function (ms) {
+        setTimeout(function () {
+          if (list.isConnected) { fitOverview(list, inner, pages[page], renderEvents); }
+        }, ms);
+      });
+    }
+    function renderEvents(events) {
+      inner.innerHTML = '';
       if (!events.length) {
-        list.appendChild(el('div', 'ov-empty', 'Vandaag geen voorstellingen.'));
+        inner.appendChild(el('div', 'ov-empty', 'Vandaag geen voorstellingen.'));
       }
       var now = nowMs();
       events.forEach(function (e) {
@@ -447,9 +486,8 @@
         if (e.pause_end_text) { times.appendChild(timeBlock('einde pauze', e.pause_end_text)); }
         if (e.end_text) { times.appendChild(timeBlock('einde', e.end_text)); }
         row.appendChild(times);
-        list.appendChild(row);
+        inner.appendChild(row);
       });
-      footRight.textContent = pages.length > 1 ? (page + 1) + ' / ' + pages.length : '';
     }
     showPage();
     clearInterval(state.pageTimer);
