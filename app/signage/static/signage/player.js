@@ -458,9 +458,12 @@
       renderEvents(pages[page]);
       footRight.textContent = pages.length > 1 ? (page + 1) + ' / ' + pages.length : '';
       // Meten kan pas als de pagina op het scherm staat (en de letters geladen zijn): een paar keer proberen.
-      [50, 400, 1500].forEach(function (ms) {
+      // Tot de eerste meting onzichtbaar, zodat je de lijst niet ziet verspringen.
+      inner.style.visibility = 'hidden';
+      [0, 50, 400, 1500].forEach(function (ms) {
         setTimeout(function () {
           if (list.isConnected) { fitOverview(list, inner, pages[page], renderEvents); }
+          if (list.isConnected || ms === 1500) { inner.style.visibility = ''; }
         }, ms);
       });
     }
@@ -510,15 +513,16 @@
     layer.innerHTML = '';
   }
 
-  function show(node) {
+  // instant: hetzelfde item opnieuw tonen (verversen) zonder overvloei, zodat je er niets van ziet.
+  function show(node, instant) {
     var back = layers[1 - state.front];
     var front = layers[state.front];
     clearLayer(back);
     back.appendChild(node);
-    back.className = 'layer visible';
-    front.className = 'layer';
+    back.className = instant ? 'layer visible instant' : 'layer visible';
+    front.className = instant ? 'layer instant' : 'layer';
     state.front = 1 - state.front;
-    setTimeout(function () { clearLayer(front); }, 1000);
+    if (instant) { clearLayer(front); } else { setTimeout(function () { clearLayer(front); }, 1000); }
   }
 
   function schedule(ms) {
@@ -556,7 +560,7 @@
       if (rendered) { return; }
       rendered = true;
       if (!node) { finished = true; return schedule(3000); }  // kapot bestand: overslaan
-      show(node);
+      show(node, sameItem(item, state.current));
       state.current = item;
       var secs = item.duration || 10;
       if (item.kind === 'video') {
