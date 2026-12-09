@@ -165,11 +165,31 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
         (None, {"fields": ["name", "location", "group", "orientation", "rotation", "is_active"]}),
         ("Agenda", {"fields": ["zalen"]}),
         ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
-        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "auto_power", "power_note", "notes"]}),
+        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "auto_power", "brightness", "power_note", "notes"]}),
     ]
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("group").prefetch_related("zalen", "group__zalen")
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if "brightness" not in form.changed_data or obj.brightness is None:
+            return
+        if not obj.ip_address:
+            self.message_user(
+                request,
+                f"{obj.name}: helderheid is bewaard, maar dit scherm heeft geen IP-adres.",
+                messages.WARNING,
+            )
+            return
+        from . import mdc
+
+        try:
+            stand = mdc.brightness(obj.ip_address, obj.brightness, pin=obj.mdc_pin, display_id=obj.mdc_id)
+        except mdc.MDCError as exc:
+            self.message_user(request, f"{obj.name}: helderheid niet gezet. {exc}", messages.ERROR)
+            return
+        self.message_user(request, f"{obj.name}: helderheid staat op {stand}.", messages.SUCCESS)
 
     def get_fieldsets(self, request, obj=None):
         fs = super().get_fieldsets(request, obj)

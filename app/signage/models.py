@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 from django.utils.text import slugify
@@ -159,6 +160,14 @@ class Screen(models.Model):
         "automatisch aan/uit", default=False,
         help_text="Zet het scherm uit als er niets voor gepland staat, en een paar minuten voor het volgende item "
                   "weer aan. Werkt via MDC: vul het IP-adres in en zet op het scherm MDC en netwerk-standby aan.",
+    )
+    brightness = models.PositiveSmallIntegerField(
+        "helderheid",
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="0 is het donkerst, 100 het felst. Leeg laten wijzigt het scherm niet. "
+                  "Gaat via het Samsung-protocol (MDC), hetzelfde als aan/uit.",
     )
     notes = models.TextField("notities", blank=True)
     is_active = models.BooleanField("actief", default=True)

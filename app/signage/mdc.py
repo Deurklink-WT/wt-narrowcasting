@@ -1,4 +1,4 @@
-"""Samsung MDC (Multiple Display Control) over het netwerk: aan, uit en herstarten.
+"""Samsung MDC (Multiple Display Control) over het netwerk: aan, uit, herstarten en helderheid.
 
 Werkt met Samsung Smart Signage-schermen via TCP-poort 1515. Nieuwere schermen
 gebruiken het 'beveiligde protocol': eerst TLS, dan een pincode (standaard 0000).
@@ -10,6 +10,7 @@ import ssl
 PORT = 1515
 TIMEOUT = 5
 CMD_POWER = 0x11
+CMD_BRIGHTNESS = 0x25
 POWER = {"uit": 0x00, "aan": 0x01, "herstart": 0x02}
 BROADCAST_ID = 0xFE  # "alle schermen": werkt altijd, maar het scherm stuurt geen antwoord
 
@@ -78,6 +79,60 @@ def _read_ack(conn, cmd):
         data += chunk
     if length >= 2 and data[5] == cmd and data[4] == ord("N"):
         raise MDCError("Het scherm weigert dit commando.")
+
+
+def _exchange(conn, cmd, display_id, data):
+    """Stuur een commando en geef de antwoordbytes na het commando-nummer terug."""
+    conn.sendall(_packet(cmd, display_id, data))
+    buf = b""
+    conn.settimeout(TIMEOUT)
+    while len(buf) < 4 or len(buf) < 4 + buf[3] + 1:
+        chunk = conn.recv(64)
+        if not chunk:
+            break
+        buf += chunk
+    if len(buf) < 6 or buf[0] != 0xAA:
+        raise MDCError("Onverwacht antwoord van het scherm.")
+    payload = buf[4 : 4 + buf[3]]
+    if payload[:1] == b"N":
+        raise MDCError("Het scherm weigert dit commando.")
+    if payload[:1] != b"A" or len(payload) < 2 or payload[1] != cmd:
+        raise MDCError("Onverwacht antwoord van het scherm.")
+    return payload[2:]
+
+
+def brightness(ip, value=None, pin="0000", display_id=None):
+    """Lees of zet de helderheid (0–100). Zonder value wordt de huidige stand teruggegeven."""
+    if not ip:
+        raise MDCError("Bij dit scherm is nog geen vast IP-adres ingevuld.")
+    # Zonder MDC-nummer eerst ID 0 (dan krijgen we een bevestiging); antwoordt het scherm niet,
+    # dan alsnog naar 'alle schermen' sturen.
+    zonder_id = display_id in (None, "")
+    target = 0 if zonder_id else int(display_id)
+    data = []
+    if value is not None:
+        value = int(value)
+        if not 0 <= value <= 100:
+            raise MDCError("Helderheid moet tussen 0 en 100 liggen.")
+        data = [value]
+    conn = _connect(ip, pin)
+    try:
+        try:
+            result = _exchange(conn, CMD_BRIGHTNESS, target, data)
+        except socket.timeout as exc:
+            if zonder_id and value is not None:
+                conn.close()
+                conn = _connect(ip, pin)
+                conn.sendall(_packet(CMD_BRIGHTNESS, BROADCAST_ID, data))
+                return value
+            raise MDCError("Het scherm gaf geen antwoord. Klopt het MDC-nummer (ID)?") from exc
+        if not result:
+            raise MDCError("Het scherm gaf geen helderheid terug.")
+        return result[0]
+    except OSError as exc:
+        raise MDCError(f"Versturen naar {ip} mislukt: {exc}") from exc
+    finally:
+        conn.close()
 
 
 def power(ip, action, pin="0000", display_id=None):

@@ -853,3 +853,29 @@ class AgendaVerwijderenTests(TestCase):
         r = self.client.post(url, {"post": "yes", "_popup": "1"})
         self.assertContains(r, "django-admin-popup-response-constants")
         self.assertFalse(ContentItem.objects.filter(pk=item.pk).exists())
+
+
+class HelderheidTests(TestCase):
+    def test_buiten_bereik_geweigerd(self):
+        from signage import mdc
+
+        with self.assertRaises(mdc.MDCError):
+            mdc.brightness("192.0.2.1", 120)
+
+    def test_opslaan_in_beheer_stuurt_naar_scherm(self):
+        from unittest import mock
+
+        from django.contrib.auth.models import User
+
+        scherm = Screen.objects.create(name="Test", key="t", ip_address="192.0.2.5")
+        self.client.force_login(User.objects.create_superuser("h", "", "h"))
+        url = f"/beheer/signage/screen/{scherm.pk}/change/"
+        form = self.client.get(url).context["adminform"].form
+        data = {k: v for k, v in form.initial.items() if v is not None and not isinstance(v, list)}
+        data.update({"brightness": "60", "zalen": []})
+        with mock.patch("signage.mdc.brightness", return_value=60) as zet:
+            r = self.client.post(url, data, follow=True)
+        self.assertEqual(r.status_code, 200)
+        scherm.refresh_from_db()
+        self.assertEqual(scherm.brightness, 60)
+        zet.assert_called_once()
