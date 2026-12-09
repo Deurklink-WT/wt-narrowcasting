@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("signage", "0020_helderheid"),
+        ("signage", "0021_media_mappen_categorieen"),
     ]
 
     operations = [

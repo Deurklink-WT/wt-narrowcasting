@@ -2,8 +2,18 @@
 {% load static %}
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'signage/admin-media-raster.css' %}">{% endblock %}
 {% block object-tools-items %}
+<li><a href="{% url 'admin:signage_mediamap_changelist' %}">Mappen</a></li>
+<li><a href="{% url 'admin:signage_mediacategorie_changelist' %}">Categorieën</a></li>
 <li><a href="#" id="wt-weergave" class="wt-weergave">Rasterweergave</a></li>
 {% if has_add_permission %}<li><a href="{% url 'admin:signage_mediafile_upload' %}">Meerdere bestanden uploaden</a></li>{% endif %}
+{{ block.super }}
+{% endblock %}
+{% block search %}
+<nav class="wt-mappen" aria-label="Mappen">
+  <a href="?" class="{% if wt_map_alle %}actief{% endif %}">Alle media</a>
+  {% for m in wt_mappen %}<a href="?map__id__exact={{ m.pk }}" class="{% if m.actief %}actief{% endif %}">📁 {{ m.name }} <span>{{ m.n }}</span></a>{% endfor %}
+  {% if wt_mappen %}<a href="?map__isnull=True" class="{% if wt_map_zonder %}actief{% endif %}">Zonder map <span>{{ wt_zonder_map }}</span></a>{% endif %}
+</nav>
 {{ block.super }}
 {% endblock %}
 {% block footer %}{{ block.super }}

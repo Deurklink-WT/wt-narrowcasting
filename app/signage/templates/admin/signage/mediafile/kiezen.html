@@ -1,0 +1,22 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Start</a> › <a href="{% url 'admin:signage_mediafile_changelist' %}">Media</a> › {{ title }}</div>
+{% endblock %}
+{% block content %}
+<div id="content-main" class="wt-zoeken">
+  <p>{{ bestanden|length }} bestand(en):</p>
+  <ul>{% for b in bestanden %}<li>{{ b.title }}</li>{% endfor %}</ul>
+  <form method="post">{% csrf_token %}
+    {% for b in bestanden %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ b.pk }}">{% endfor %}
+    <input type="hidden" name="action" value="{{ action }}">
+    <p><label>{{ title }}:
+      <select name="{{ keuze_naam }}">
+        <option value="">– kies –</option>
+        {% if geen_optie %}<option value="geen">{{ geen_optie }}</option>{% endif %}
+        {% for k in keuzes %}<option value="{{ k.pk }}">{{ k.name }}</option>{% endfor %}
+      </select></label></p>
+    <p><label>{{ nieuw_label }} <input type="text" name="{{ nieuw_naam }}" maxlength="100" placeholder="naam"></label></p>
+    <button type="submit" name="{{ knop }}" value="1" class="button default">Opslaan</button>
+  </form>
+</div>
+{% endblock %}
