@@ -696,3 +696,22 @@ class StroomTests(TestCase):
         self.screen.refresh_from_db()
         self.assertEqual(self.screen.power_state, "")
         self.assertIn("mislukt", self.screen.power_note)
+
+
+class TizenConfigTests(TestCase):
+    def test_url_launcher_krijgt_een_app(self):
+        import io
+        import zipfile
+
+        Screen.objects.create(name="Artiesteningang")
+        xml = self.client.get("/tizen/artiesteningang/sssp_config.xml")
+        wgt = self.client.get("/tizen/artiesteningang/sssp_dl.wgt")
+        self.assertEqual(xml.status_code, 200)
+        self.assertIn(b"<webtype>tizen</webtype>", xml.content)
+        self.assertIn(b"<widgetname>sssp_dl</widgetname>", xml.content)
+        self.assertIn(f"<size>{len(wgt.content)}</size>".encode(), xml.content)
+        self.assertEqual(wgt.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(wgt.content)) as zf:
+            self.assertEqual(sorted(zf.namelist()), ["config.xml", "icon.png", "index.html"])
+            self.assertIn(b"http://testserver/artiesteningang/", zf.read("index.html"))
+        self.assertEqual(self.client.get("/tizen/onbekend/sssp_dl.wgt").status_code, 404)

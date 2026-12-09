@@ -437,7 +437,8 @@
     header.appendChild(clock);
     header.appendChild(el('div', 'ov-title', data.title || 'Vandaag in huis'));
     var d = theaterNow();
-    header.appendChild(el('div', 'ov-date', DAYS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()]));
+    var dateEl = el('div', 'ov-date', DAYS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()]);
+    header.appendChild(dateEl);
     root.appendChild(header);
 
     var list = el('div', 'ov-list');
@@ -500,6 +501,32 @@
     clearInterval(state.clockTimer);
     state.clockTimer = setInterval(function () { clock.textContent = hhmm(theaterNow()); }, 5000);
     root._pages = pages.length;
+
+    // Verversen zonder knipperen: hetzelfde overzicht blijft staan en wordt alleen bijgewerkt als er
+    // echt iets veranderd is (nieuwe gegevens, of een activiteit die begint/eindigt).
+    function stand(evs) {
+      var now = nowMs();
+      return JSON.stringify(evs) + '|' + evs.map(function (e) {
+        return (e.start && Date.parse(e.start) <= now ? 1 : 0) + '' + (e.end && Date.parse(e.end) < now ? 1 : 0);
+      }).join('');
+    }
+    var lastStand = stand(data.events || []);
+    root._update = function () {
+      var t = theaterNow();
+      var datum = DAYS[t.getUTCDay()] + ' ' + t.getUTCDate() + ' ' + MONTHS[t.getUTCMonth()];
+      if (dateEl.textContent !== datum) { dateEl.textContent = datum; }
+      var nieuw = state.overview || data;
+      var evs = nieuw.events || [];
+      var st = stand(evs);
+      if (st === lastStand) { return; }
+      lastStand = st;
+      footLeft.textContent = nieuw.error ? 'Laatst bekende gegevens' : '';
+      pages = overviewPages(evs);
+      page = 0;
+      // In één keer opbouwen en op maat maken; de browser tekent pas daarna, dus geen tussenstap te zien.
+      renderEvents(pages[0]);
+      fitOverview(list, inner, pages[0], renderEvents);
+    };
     done(root);
   }
 
@@ -547,6 +574,12 @@
     }
     var item = items[idx];
     var single = items.length === 1;
+
+    // Alleen het dagoverzicht: laten staan en ter plekke bijwerken (geen knipper).
+    if (single && sameItem(item, state.current) && item.kind === 'dayoverview') {
+      var huidig = layers[state.front].firstChild;
+      if (huidig && huidig._update) { huidig._update(); return schedule(60000); }
+    }
 
     // Eén statisch item: niet steeds opnieuw laden, alleen af en toe controleren.
     if (single && sameItem(item, state.current) && item.kind !== 'dayoverview' && item.kind !== 'template' && item.kind !== 'rss' && item.kind !== 'ov') {

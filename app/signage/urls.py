@@ -3,6 +3,9 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("tizen/<slug:key>/", views.tizen_config, name="tizen_config"),
+    path("tizen/<slug:key>/sssp_config.xml", views.tizen_config, name="tizen_config_xml"),
+    path("tizen/<slug:key>/sssp_dl.wgt", views.tizen_wgt, name="tizen_wgt"),
     path("player/<slug:key>/", views.player, name="player"),
     path("voorbeeld/<int:pk>/", views.preview, name="preview"),
     path("api/player/<slug:key>/", views.api_playlist, name="api_playlist"),

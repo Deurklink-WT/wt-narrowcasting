@@ -107,7 +107,7 @@ def _new_key():
 
 
 # Woorden die al een eigen pagina hebben en dus geen schermcode mogen zijn
-GERESERVEERDE_CODES = {"beheer", "beheer-hulp", "player", "api", "voorbeeld", "gezond", "static", "media"}
+GERESERVEERDE_CODES = {"beheer", "beheer-hulp", "player", "api", "voorbeeld", "gezond", "static", "media", "tizen"}
 
 
 class Screen(models.Model):

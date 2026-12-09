@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 
-from . import ov, rss, yesplan
+from . import ov, rss, tizenpkg, yesplan
 from .models import ContentItem, Screen, Sjabloon
 
 _HERE = Path(__file__).resolve().parent
@@ -336,3 +336,23 @@ def yesplan_explore(request):
 
 def health(request):
     return HttpResponse("ok", content_type="text/plain")
+
+
+def _tizen_page(request, screen):
+    return request.build_absolute_uri(f"/{screen.key}/")
+
+
+@never_cache
+def tizen_config(request, key):
+    """Beschrijving die de Samsung URL Launcher downloadt vóór het app-pakket."""
+    screen = get_object_or_404(Screen, key=key, is_active=True)
+    wgt = tizenpkg.build_wgt(_tizen_page(request, screen))
+    return HttpResponse(tizenpkg.sssp_config(len(wgt)), content_type="text/xml; charset=utf-8")
+
+
+@never_cache
+def tizen_wgt(request, key):
+    """De app die de URL Launcher installeert. Die opent daarna de player-pagina."""
+    screen = get_object_or_404(Screen, key=key, is_active=True)
+    wgt = tizenpkg.build_wgt(_tizen_page(request, screen))
+    return HttpResponse(wgt, content_type="application/octet-stream")
