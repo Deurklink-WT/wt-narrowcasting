@@ -783,3 +783,16 @@ class SlideshowMenuTests(TestCase):
         self.assertEqual(self.client.get("/beheer/signage/slideshow/").status_code, 200)
         self.assertEqual(self.client.get(f"/voorbeeld/slideshow/{self.show.pk}/").status_code, 200)
         self.assertEqual(len(self.client.get(f"/api/slideshow/{self.show.pk}/").json()["items"]), 2)
+
+
+class SlideshowInZichzelfTests(TestCase):
+    def test_dia_die_zelf_slideshow_is_wordt_overgeslagen(self):
+        from .models import Dia, Slideshow
+
+        g = ScreenGroup.objects.create(name="A")
+        Screen.objects.create(name="A", key="a", group=g)
+        show = Slideshow.objects.create(name="S")
+        item = ContentItem.objects.create(title="x", kind="slideshow", slideshow=show)
+        item.groups.set([g])
+        Dia.objects.create(slideshow=show, inhoud=item)
+        self.assertEqual(self.client.get("/api/player/a/").json()["items"], [])

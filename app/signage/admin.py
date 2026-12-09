@@ -481,6 +481,10 @@ class ContentItemForm(forms.ModelForm):
         kind = data.get("kind")
         if kind == ContentItem.KIND_SLIDESHOW and not data.get("slideshow"):
             self.add_error("slideshow", "Kies een slideshow (maak er een bij Slideshows).")
+        if kind == ContentItem.KIND_SLIDESHOW and self.instance.pk and self.instance.als_dia.exists():
+            namen = ", ".join(sorted({d.slideshow.name for d in self.instance.als_dia.select_related("slideshow")}))
+            self.add_error("kind", f"Dit onderdeel staat zelf als dia in slideshow {namen}, dus het kan geen slideshow worden. "
+                                   "Maak bij Planning een nieuw item met soort Slideshow.")
         upload = data.get("file")
         chosen = data.get("media")
         ext = Path(upload.name).suffix.lower() if upload else ""

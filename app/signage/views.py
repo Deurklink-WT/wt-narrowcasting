@@ -96,8 +96,8 @@ def _dia_payload(parent, dia, request, nr):
     show = parent.slideshow
     if dia.inhoud_id:
         bron = dia.inhoud
-        if not bron.is_active:
-            return None
+        if not bron.is_active or bron.kind == ContentItem.KIND_SLIDESHOW:
+            return None  # een slideshow in een slideshow kan niet
         data = serialize_item(bron, request)
         data["duration"] = dia.duur or bron.duration or show.standaard_duur
         data["modified"] = f"{data['modified']}|{bron.modified.isoformat()}"
