@@ -654,7 +654,8 @@
       if (rendered) { return; }
       rendered = true;
       if (!node) { finished = true; return schedule(3000); }  // kapot bestand: overslaan
-      show(node, sameItem(item, state.current));
+      // Hard: direct wisselen zonder overvloeien (instelling 'overgang' van de slideshow).
+      show(node, sameItem(item, state.current) || item.transition === 'hard');
       state.current = item;
       var secs = item.duration || 10;
       if (item.kind === 'video') {

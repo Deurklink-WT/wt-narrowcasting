@@ -1164,7 +1164,7 @@ class DiaInline(admin.TabularInline):
 class SlideshowAdmin(Strak):
     list_display = ["name", "aantal", "ingepland", "voorbeeld"]
     search_fields = ["name"]
-    fields = ["name", "standaard_duur", "notes", "voorbeeld"]
+    fields = ["name", "standaard_duur", "overgang", "notes", "voorbeeld"]
     readonly_fields = ["voorbeeld"]
     inlines = [DiaInline]
 

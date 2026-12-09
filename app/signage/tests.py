@@ -765,6 +765,14 @@ class SlideshowMenuTests(TestCase):
         self.assertTrue(all(i["time_from"] == "08:00" for i in items))
         self.assertEqual(len({i["id"] for i in items}), 2)
 
+    def test_overgang_gaat_mee_naar_player(self):
+        items = self.client.get("/api/player/ai/").json()["items"]
+        self.assertEqual({i["transition"] for i in items}, {"crossfade"})
+        self.show.overgang = "hard"
+        self.show.save()
+        items = self.client.get("/api/player/ai/").json()["items"]
+        self.assertEqual({i["transition"] for i in items}, {"hard"})
+
     def test_dia_moet_een_keuze_hebben(self):
         from django.core.exceptions import ValidationError
 

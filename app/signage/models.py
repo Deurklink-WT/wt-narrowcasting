@@ -672,6 +672,13 @@ class Slideshow(models.Model):
     standaard_duur = models.PositiveIntegerField(
         "seconden per dia", default=8, help_text="Voor afbeeldingen zonder eigen tijd. Video's spelen helemaal af."
     )
+    OVERGANG_CROSSFADE = "crossfade"
+    OVERGANG_HARD = "hard"
+    overgang = models.CharField(
+        "overgang", max_length=10, default=OVERGANG_CROSSFADE,
+        choices=[(OVERGANG_CROSSFADE, "crossfade (zacht overvloeien)"), (OVERGANG_HARD, "hard (direct wisselen)")],
+        help_text="Hoe de ene dia overgaat in de volgende.",
+    )
     notes = models.TextField("notities", blank=True)
     modified = models.DateTimeField("gewijzigd", auto_now=True)
 
