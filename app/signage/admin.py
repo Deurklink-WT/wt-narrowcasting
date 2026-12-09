@@ -1,3 +1,6 @@
+import ipaddress
+import re
+import subprocess
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -9,11 +12,31 @@ from django.http import HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils import timezone
-from django.utils.html import escape, escapejs, format_html
+from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
 
 from .media import IMAGE_EXT, VIDEO_EXT
 from .models import WEEKDAY_CHOICES, ContentItem, MediaFile, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
+
+def _netwerk_adressen():
+    """IPv4-adressen van de netwerkkaarten van deze computer (zonder 127.x). Leeg als het niet lukt."""
+    for cmd in (["ifconfig"], ["hostname", "-I"]):
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=2).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        ips = []
+        for ip in re.findall(r"(?:inet |^|\s)(\d+\.\d+\.\d+\.\d+)", out):
+            try:
+                a = ipaddress.ip_address(ip)
+            except ValueError:
+                continue
+            if a.is_private and not a.is_loopback and not str(a).endswith(".255") and str(a) not in ips:
+                ips.append(str(a))
+        if ips:
+            return ips
+    return []
+
 
 
 def _aantal_link(n, pk, param):
@@ -192,7 +215,18 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
     def player_url(self, obj):
         if not obj.pk:
             return "Verschijnt na opslaan."
-        url = self.request.build_absolute_uri(reverse("player_kort", args=[obj.key]))
+        pad = reverse("player_kort", args=[obj.key])
+        host = self.request.get_host().rsplit(":", 1)[0].strip("[]")
+        if host in ("127.0.0.1", "localhost", "::1"):
+            # Beheer is op de server zelf geopend: toon de adressen van alle netwerkkaarten,
+            # zodat je ziet wat je op een scherm moet invullen.
+            poort = self.request.get_port()
+            achter = "" if poort in ("80", "443") else f":{poort}"
+            urls = [f"http://{ip}{achter}{pad}" for ip in _netwerk_adressen()]
+            if urls:
+                return format_html_join(mark_safe("<br>"), '<a href="{0}" target="_blank"><code>{0}</code></a>',
+                                        ((u,) for u in urls))
+        url = self.request.build_absolute_uri(pad)
         return format_html('<a href="{0}" target="_blank"><code>{0}</code></a>', url)
 
     def get_form(self, request, obj=None, **kwargs):
