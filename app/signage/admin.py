@@ -159,13 +159,13 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
     filter_horizontal = ["zalen"]
     list_filter = ["group", "location", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
-    readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note", "huidige_helderheid"]
+    readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note"]
     actions = ["reload_players", "testbeeld", "testbeeld_uit", "zet_aan", "zet_uit", "herstart"]
     fieldsets = [
         (None, {"fields": ["name", "location", "group", "orientation", "rotation", "is_active"]}),
         ("Agenda", {"fields": ["zalen"]}),
         ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
-        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "auto_power", "brightness", "huidige_helderheid", "power_note", "notes"]}),
+        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "auto_power", "brightness", "power_note", "notes"]}),
     ]
 
     def get_queryset(self, request):
@@ -191,20 +191,29 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
             return
         self.message_user(request, f"{obj.name}: helderheid staat op {stand}.", messages.SUCCESS)
 
-    @admin.display(description="helderheid nu")
-    def huidige_helderheid(self, obj):
-        """Live uitgelezen via MDC, zodat je ziet waar het scherm nu op staat."""
-        if not obj or not obj.pk:
-            return "–"
+    def get_object(self, request, object_id, from_field=None):
+        """Helderheid live van het scherm halen, zodat het veld laat zien waar het scherm nu op staat."""
+        obj = super().get_object(request, object_id, from_field)
+        if obj is None:
+            return obj
         if not obj.ip_address:
-            return "Onbekend: vul eerst het vaste IP-adres in."
+            obj._helderheid_status = "Vul eerst het vaste IP-adres in om de helderheid te kunnen regelen."
+            return obj
         from . import mdc
 
         try:
-            stand = mdc.brightness(obj.ip_address, pin=obj.mdc_pin, display_id=obj.mdc_id, timeout=2)
+            obj.brightness = mdc.brightness(obj.ip_address, pin=obj.mdc_pin, display_id=obj.mdc_id, timeout=2)
+            obj._helderheid_status = "Dit is de stand van het scherm op dit moment. Wijzig en sla op om hem aan te passen."
         except mdc.MDCError as exc:
-            return f"Niet uit te lezen. {exc}"
-        return f"{stand} (zo staat het scherm nu ingesteld)"
+            obj._helderheid_status = f"Kon de huidige stand niet uitlezen (laatst ingesteld getal staat erin). {exc}"
+        return obj
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        status = getattr(obj, "_helderheid_status", None)
+        if status and "brightness" in form.base_fields:
+            form.base_fields["brightness"].help_text = f"0 is het donkerst, 100 het felst. {status}"
+        return form
 
     def get_fieldsets(self, request, obj=None):
         fs = super().get_fieldsets(request, obj)
