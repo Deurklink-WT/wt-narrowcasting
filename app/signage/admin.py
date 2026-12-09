@@ -159,13 +159,13 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
     filter_horizontal = ["zalen"]
     list_filter = ["group", "location", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
-    readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note"]
+    readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note", "huidige_helderheid"]
     actions = ["reload_players", "testbeeld", "testbeeld_uit", "zet_aan", "zet_uit", "herstart"]
     fieldsets = [
         (None, {"fields": ["name", "location", "group", "orientation", "rotation", "is_active"]}),
         ("Agenda", {"fields": ["zalen"]}),
         ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
-        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "auto_power", "brightness", "power_note", "notes"]}),
+        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "auto_power", "brightness", "huidige_helderheid", "power_note", "notes"]}),
     ]
 
     def get_queryset(self, request):
@@ -190,6 +190,21 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
             self.message_user(request, f"{obj.name}: helderheid niet gezet. {exc}", messages.ERROR)
             return
         self.message_user(request, f"{obj.name}: helderheid staat op {stand}.", messages.SUCCESS)
+
+    @admin.display(description="helderheid nu")
+    def huidige_helderheid(self, obj):
+        """Live uitgelezen via MDC, zodat je ziet waar het scherm nu op staat."""
+        if not obj or not obj.pk:
+            return "–"
+        if not obj.ip_address:
+            return "Onbekend: vul eerst het vaste IP-adres in."
+        from . import mdc
+
+        try:
+            stand = mdc.brightness(obj.ip_address, pin=obj.mdc_pin, display_id=obj.mdc_id, timeout=2)
+        except mdc.MDCError as exc:
+            return f"Niet uit te lezen. {exc}"
+        return f"{stand} (zo staat het scherm nu ingesteld)"
 
     def get_fieldsets(self, request, obj=None):
         fs = super().get_fieldsets(request, obj)

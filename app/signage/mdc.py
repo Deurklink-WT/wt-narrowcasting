@@ -24,9 +24,10 @@ def _packet(cmd, display_id, data):
     return bytes([0xAA]) + body + bytes([sum(body) & 0xFF])
 
 
-def _connect(ip, pin):
+def _connect(ip, pin, timeout=None):
+    timeout = timeout or TIMEOUT
     try:
-        sock = socket.create_connection((ip, PORT), timeout=TIMEOUT)
+        sock = socket.create_connection((ip, PORT), timeout=timeout)
     except OSError as exc:
         raise MDCError(
             f"Geen verbinding met {ip}:{PORT}. Staat het scherm in het netwerk en staat MDC (en 'netwerk stand-by') aan?"
@@ -37,7 +38,7 @@ def _connect(ip, pin):
         hello = sock.recv(15)
     except socket.timeout:
         hello = b""
-    sock.settimeout(TIMEOUT)
+    sock.settimeout(timeout)
     if hello != b"MDCSTART<<TLS>>":
         return sock
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -85,7 +86,6 @@ def _exchange(conn, cmd, display_id, data):
     """Stuur een commando en geef de antwoordbytes na het commando-nummer terug."""
     conn.sendall(_packet(cmd, display_id, data))
     buf = b""
-    conn.settimeout(TIMEOUT)
     while len(buf) < 4 or len(buf) < 4 + buf[3] + 1:
         chunk = conn.recv(64)
         if not chunk:
@@ -101,7 +101,7 @@ def _exchange(conn, cmd, display_id, data):
     return payload[2:]
 
 
-def brightness(ip, value=None, pin="0000", display_id=None):
+def brightness(ip, value=None, pin="0000", display_id=None, timeout=None):
     """Lees of zet de helderheid (0–100). Zonder value wordt de huidige stand teruggegeven."""
     if not ip:
         raise MDCError("Bij dit scherm is nog geen vast IP-adres ingevuld.")
@@ -115,7 +115,7 @@ def brightness(ip, value=None, pin="0000", display_id=None):
         if not 0 <= value <= 100:
             raise MDCError("Helderheid moet tussen 0 en 100 liggen.")
         data = [value]
-    conn = _connect(ip, pin)
+    conn = _connect(ip, pin, timeout)
     try:
         try:
             result = _exchange(conn, CMD_BRIGHTNESS, target, data)
