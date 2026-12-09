@@ -151,6 +151,11 @@ class Screen(models.Model):
         "MDC-nummer (ID)", null=True, blank=True,
         help_text="Leeg laten werkt bijna altijd. Alleen invullen als het scherm een vast ID heeft en je een bevestiging wilt.",
     )
+    auto_power = models.BooleanField(
+        "automatisch aan/uit", default=False,
+        help_text="Zet het scherm uit als er niets voor gepland staat, en een paar minuten voor het volgende item "
+                  "weer aan. Werkt via MDC: vul het IP-adres in en zet op het scherm MDC en netwerk-standby aan.",
+    )
     notes = models.TextField("notities", blank=True)
     is_active = models.BooleanField("actief", default=True)
     zalen = models.ManyToManyField(
@@ -163,6 +168,8 @@ class Screen(models.Model):
     last_user_agent = models.CharField("webbrowser van het scherm", max_length=300, blank=True, editable=False)
     reload_token = models.CharField(max_length=16, default=_new_key, editable=False)
     identify_until = models.DateTimeField("testbeeld tot", null=True, blank=True, editable=False)
+    power_state = models.CharField("laatst gestuurd", max_length=10, blank=True, editable=False)
+    power_note = models.CharField("aan/uit-melding", max_length=255, blank=True, editable=False)
 
     class Meta:
         verbose_name = "scherm"
@@ -438,13 +445,26 @@ class ContentItem(models.Model):
         related_name="items",
         help_text="Optioneel: ook (of alleen) op deze schermen tonen.",
     )
-    start = models.DateTimeField("vanaf", null=True, blank=True, help_text="Leeg = direct")
-    end = models.DateTimeField("tot en met", null=True, blank=True, help_text="Leeg = geen einddatum")
+    start = models.DateTimeField(
+        "vanaf", null=True, blank=True,
+        help_text="Begin van de hele periode (leeg = direct). De tijd geldt alleen voor die eerste dag. "
+                  "Elke dag op vaste uren? Gebruik dan 'dagelijks van' en 'dagelijks tot'.",
+    )
+    end = models.DateTimeField(
+        "tot en met", null=True, blank=True,
+        help_text="Einde van de hele periode (leeg = geen einddatum). De tijd geldt alleen voor die laatste dag.",
+    )
     weekdays = models.CharField(
         "dagen", max_length=7, default="1234567", blank=True, help_text="Op welke dagen van de week."
     )
-    time_from = models.TimeField("dagelijks van", null=True, blank=True, help_text="Leeg = hele dag")
-    time_to = models.TimeField("dagelijks tot", null=True, blank=True)
+    time_from = models.TimeField(
+        "dagelijks van", null=True, blank=True,
+        help_text="Elke dag binnen de periode vanaf deze tijd te zien (leeg = hele dag).",
+    )
+    time_to = models.TimeField(
+        "dagelijks tot", null=True, blank=True,
+        help_text="Elke dag tot deze tijd. Mag over middernacht heen, bijv. 18:00 tot 01:00.",
+    )
     order = models.IntegerField("volgorde", default=100, help_text="Lager getal komt eerder.")
 
     created_by = models.ForeignKey(
@@ -458,6 +478,26 @@ class ContentItem(models.Model):
         verbose_name_plural = "inhoud"
         ordering = ["order", "title"]
         permissions = [("manage_all_content", "Mag inhoud op alle schermgroepen plaatsen")]
+
+    def plays_at(self, moment):
+        """Staat dit item op dit moment op het scherm? Zelfde regels als de player (player.js: isPlayable)."""
+        if not self.is_active:
+            return False
+        if self.start and self.start > moment:
+            return False
+        if self.end and self.end < moment:
+            return False
+        local = timezone.localtime(moment)
+        if str(local.isoweekday()) not in (self.weekdays or "1234567"):
+            return False
+        if self.time_from or self.time_to:
+            t = local.strftime("%H:%M")
+            van = self.time_from.strftime("%H:%M") if self.time_from else "00:00"
+            tot = self.time_to.strftime("%H:%M") if self.time_to else "24:00"
+            if van <= tot:
+                return van <= t < tot
+            return t >= van or t < tot  # over middernacht heen
+        return True
 
     def __str__(self):
         return self.title

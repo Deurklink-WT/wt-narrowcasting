@@ -632,3 +632,67 @@ class StrakBeheerTests(TestCase):
         for model in (Screen, ScreenGroup, Sjabloon, RSSFeed, ContentItem):
             html = self.client.get(f"/beheer/signage/{model._meta.model_name}/add/").content.decode()
             self.assertNotIn('class="help"', html, model.__name__)
+
+
+class StroomTests(TestCase):
+    def setUp(self):
+        self.groep = ScreenGroup.objects.create(name="Artiesten")
+        self.screen = Screen.objects.create(
+            name="Artiesteningang", group=self.groep, orientation="portrait",
+            ip_address="192.168.0.2", auto_power=True,
+        )
+
+    def item(self, **kw):
+        i = ContentItem.objects.create(title="x", kind="webpage", url="https://example.org", **kw)
+        i.groups.set([self.groep])
+        return i
+
+    def moment(self, hh, mm=0):
+        return timezone.localtime().replace(hour=hh, minute=mm, second=0, microsecond=0)
+
+    def test_plays_at_dagelijks(self):
+        from datetime import time
+
+        i = self.item(time_from=time(8, 0), time_to=time(12, 45))
+        self.assertTrue(i.plays_at(self.moment(9)))
+        self.assertFalse(i.plays_at(self.moment(13)))
+        nacht = self.item(time_from=time(22, 0), time_to=time(2, 0))
+        self.assertTrue(nacht.plays_at(self.moment(23)))
+        self.assertTrue(nacht.plays_at(self.moment(1)))
+        self.assertFalse(nacht.plays_at(self.moment(12)))
+
+    def test_gewenst_met_voorloop(self):
+        from datetime import time
+
+        from . import stroom
+
+        self.item(time_from=time(8, 0), time_to=time(12, 0))
+        self.assertEqual(stroom.gewenst(self.screen, self.moment(7, 0)), "uit")
+        self.assertEqual(stroom.gewenst(self.screen, self.moment(7, 58)), "aan")  # binnen de voorloop
+        self.assertEqual(stroom.gewenst(self.screen, self.moment(10)), "aan")
+        self.assertEqual(stroom.gewenst(self.screen, self.moment(12, 30)), "uit")
+
+    def test_ronde_stuurt_alleen_bij_verandering(self):
+        from . import stroom
+
+        with mock.patch("signage.stroom.mdc.power") as power:
+            stroom.ronde(log=lambda m: None)  # niets gepland: uit
+            stroom.ronde(log=lambda m: None)  # al uit: niets sturen
+            self.assertEqual(power.call_count, 1)
+            self.assertEqual(power.call_args[0][:2], ("192.168.0.2", "uit"))
+            self.item()
+            stroom.ronde(log=lambda m: None)
+            self.assertEqual(power.call_args[0][:2], ("192.168.0.2", "aan"))
+        self.screen.refresh_from_db()
+        self.assertEqual(self.screen.power_state, "aan")
+
+    def test_mislukt_wordt_opnieuw_geprobeerd(self):
+        from . import mdc, stroom
+
+        with mock.patch("signage.stroom.mdc.power", side_effect=mdc.MDCError("weg")) as power:
+            stroom.ronde(log=lambda m: None)
+            stroom.ronde(log=lambda m: None)
+            self.assertEqual(power.call_count, 2)
+        self.screen.refresh_from_db()
+        self.assertEqual(self.screen.power_state, "")
+        self.assertIn("mislukt", self.screen.power_note)

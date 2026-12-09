@@ -18,7 +18,10 @@ Geen licentiekosten: alles draait op onze eigen server, de schermen openen gewoo
   de schermgroepen waar hun afdeling bij staat.
 - **Back-up** van database en bestanden met één commando.
 
-Nog niet in deze versie (staat op de lijst): schermen aan/uit en echte herstart via MDC (poort 1515),
+- **Automatisch aan/uit**: vink bij een scherm *automatisch aan/uit* aan. Staat er niets gepland, dan gaat het
+  scherm uit (via MDC); drie minuten voor het volgende item gaat het weer aan.
+
+Nog niet in deze versie (staat op de lijst):
 meer sjablonen, Tizen-app (.wgt) voor als URL Launcher niet genoeg is.
 
 ---

@@ -159,13 +159,13 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
     filter_horizontal = ["zalen"]
     list_filter = ["group", "location", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
-    readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent"]
+    readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note"]
     actions = ["reload_players", "testbeeld", "testbeeld_uit", "zet_aan", "zet_uit", "herstart"]
     fieldsets = [
         (None, {"fields": ["name", "location", "group", "orientation", "rotation", "is_active"]}),
         ("Agenda", {"fields": ["zalen"]}),
         ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
-        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "notes"]}),
+        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "auto_power", "power_note", "notes"]}),
     ]
 
     def get_queryset(self, request):
@@ -175,7 +175,7 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
         fs = super().get_fieldsets(request, obj)
         if obj:
             return fs
-        leeg = {"player_url", "status", "last_seen", "last_ip", "last_user_agent"}
+        leeg = {"player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note"}
         return [(n, {**o, "fields": [f for f in o["fields"] if f not in leeg]}) for n, o in fs]
 
     @admin.display(description="locatie · groep", ordering="location")

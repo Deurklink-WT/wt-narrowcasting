@@ -36,6 +36,21 @@ services:
       retries: 3
       start_period: 30s
 
+  # Zet schermen met 'automatisch aan/uit' elke minuut aan of uit via MDC
+  stroom:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: narrowcast
+      POSTGRES_USER: narrowcast
+    entrypoint: []
+    command: ["python", "manage.py", "stroombeheer", "--loop"]
+    depends_on:
+      web:
+        condition: service_healthy
+
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
