@@ -491,9 +491,15 @@ class MediaEnSjabloonTests(TestCase):
 
         files = [SimpleUploadedFile("staand_foto.png", _png(40, 80), "image/png"),
                  SimpleUploadedFile("liggend.png", _png(80, 40), "image/png")]
-        r = self.client.post("/beheer/signage/mediafile/uploaden/", {"bestanden": files, "tags": "horeca"})
+        from .models import MediaCategorie
+
+        horeca = MediaCategorie.objects.create(name="horeca")
+        r = self.client.post("/beheer/signage/mediafile/uploaden/",
+                             {"bestanden": files, "nieuwe_map": "Kerst", "categorieen": [horeca.pk]})
         self.assertEqual(r.status_code, 302)
         m = {x.title: x for x in MediaFile.objects.all()}
+        self.assertEqual({x.map.name for x in m.values()}, {"Kerst"})
+        self.assertEqual(list(m["liggend"].categorieen.values_list("name", flat=True)), ["horeca"])
         self.assertEqual((m["staand foto"].width, m["staand foto"].height, m["staand foto"].stand), (40, 80, "staand"))
         self.assertEqual(m["liggend"].stand, "liggend")
         self.assertContains(self.client.get("/beheer/signage/mediafile/"), "staand foto")
@@ -879,3 +885,43 @@ class HelderheidTests(TestCase):
         scherm.refresh_from_db()
         self.assertEqual(scherm.brightness, 60)
         zet.assert_called_once()
+
+
+class MediaMappenTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import User
+
+        from .models import MediaFile, MediaMap
+
+        self.client.force_login(User.objects.create_superuser("mm", "", "x"))
+        self.map = MediaMap.objects.create(name="Horeca")
+        self.a = MediaFile.objects.create(title="menukaart", file="media/a.jpg", kind="image", map=self.map)
+        self.b = MediaFile.objects.create(title="poster", file="media/b.jpg", kind="image")
+
+    def test_mappenbalk_en_filter(self):
+        r = self.client.get("/beheer/signage/mediafile/")
+        self.assertContains(r, "📁 Horeca")
+        r = self.client.get(f"/beheer/signage/mediafile/?map__id__exact={self.map.pk}")
+        self.assertContains(r, "menukaart")
+        self.assertNotContains(r, ">poster<")
+        self.assertEqual(self.client.get("/beheer/signage/mediamap/").status_code, 200)
+        self.assertEqual(self.client.get("/beheer/signage/mediacategorie/").status_code, 200)
+
+    def test_verplaatsen_en_categorie_acties(self):
+        from .models import MediaCategorie
+
+        url = "/beheer/signage/mediafile/"
+        sel = {"_selected_action": [self.a.pk, self.b.pk]}
+        self.assertContains(self.client.post(url, {**sel, "action": "naar_map"}), "Verplaatsen naar map")
+        self.client.post(url, {**sel, "action": "naar_map", "map_kiezen": "1", "nieuwe_map": "Kerst"})
+        self.a.refresh_from_db(); self.b.refresh_from_db()
+        self.assertEqual((self.a.map.name, self.b.map.name), ("Kerst", "Kerst"))
+        self.client.post(url, {**sel, "action": "naar_map", "map_kiezen": "1", "map": "geen"})
+        self.b.refresh_from_db()
+        self.assertIsNone(self.b.map)
+        self.client.post(url, {**sel, "action": "categorie_erbij", "categorie_kiezen": "1", "nieuwe_categorie": "kerst"})
+        self.assertEqual(MediaCategorie.objects.get(name="kerst").bestanden.count(), 2)
+
+    def test_niet_in_menu(self):
+        r = self.client.get("/beheer/")
+        self.assertNotContains(r, "/beheer/signage/mediamap/")

@@ -239,6 +239,34 @@ class Screen(models.Model):
         self.save(update_fields=["reload_token"])
 
 
+class MediaMap(models.Model):
+    """Een map voor media. Eén laag: mappen hebben geen submappen."""
+
+    name = models.CharField("naam", max_length=100, unique=True)
+
+    class Meta:
+        verbose_name = "map"
+        verbose_name_plural = "mappen"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class MediaCategorie(models.Model):
+    """Categorie (label) voor media; een bestand kan in meerdere categorieën zitten."""
+
+    name = models.CharField("naam", max_length=60, unique=True)
+
+    class Meta:
+        verbose_name = "categorie"
+        verbose_name_plural = "categorieën"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class MediaFile(models.Model):
     KIND_CHOICES = [("image", "Afbeelding"), ("video", "Video")]
 
@@ -248,7 +276,10 @@ class MediaFile(models.Model):
     width = models.PositiveIntegerField("breedte", null=True, blank=True, editable=False)
     height = models.PositiveIntegerField("hoogte", null=True, blank=True, editable=False)
     size = models.PositiveBigIntegerField("grootte", default=0, editable=False)
-    tags = models.CharField("labels", max_length=200, blank=True, help_text="Om op te zoeken, bijv. 'horeca, kerst'.")
+    map = models.ForeignKey(MediaMap, verbose_name="map", null=True, blank=True, on_delete=models.SET_NULL,
+                            related_name="bestanden")
+    categorieen = models.ManyToManyField(MediaCategorie, verbose_name="categorieën", blank=True,
+                                         related_name="bestanden")
     uploaded_by = models.ForeignKey(
         "auth.User", verbose_name="geüpload door", null=True, blank=True, on_delete=models.SET_NULL, editable=False
     )

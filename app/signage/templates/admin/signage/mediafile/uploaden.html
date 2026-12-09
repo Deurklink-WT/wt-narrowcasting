@@ -12,7 +12,9 @@
       <span class="wt-drop-lijst" id="wt-drop-lijst"></span>
     </label>
     {{ form.bestanden.errors }}
-    <p><label>{{ form.tags.label }} {{ form.tags }}</label></p>
+    {{ form.non_field_errors }}
+    <p><label>{{ form.map.label }} {{ form.map }}</label> <label>{{ form.nieuwe_map.label }} {{ form.nieuwe_map }}</label> {{ form.nieuwe_map.errors }}</p>
+    {% if form.categorieen.field.queryset.exists %}<div class="wt-cats"><span>{{ form.categorieen.label }}</span> {{ form.categorieen }}</div>{% endif %}
     <fieldset class="wt-slideshow">
       <p><label>{{ form.slideshow.label }} {{ form.slideshow }}</label> {{ form.slideshow.errors }}</p>
       <p><label>{{ form.nieuwe_slideshow.label }} {{ form.nieuwe_slideshow }}</label> {{ form.nieuwe_slideshow.errors }}</p>

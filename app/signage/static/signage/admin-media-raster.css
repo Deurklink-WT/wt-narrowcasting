@@ -26,3 +26,14 @@
 #changelist.wt-raster #result_list .field-afmeting { display: inline-block; padding-bottom: 8px; color: #666; font-size: 12px; }
 #changelist.wt-raster #result_list .field-afmeting { padding-left: 0; }
 #changelist.wt-raster #result_list .field-afmeting::before { content: '· '; }
+
+/* Mappenbalk boven de medialijst */
+.wt-mappen { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.wt-mappen a {
+  padding: 6px 12px; border: 1px solid #e3dbe8; border-radius: 16px; background: #fff; color: #691e7c; font-weight: 600;
+}
+.wt-mappen a span { color: #888; font-weight: 400; margin-left: 4px; }
+.wt-mappen a.actief { background: #691e7c; border-color: #691e7c; color: #fff; }
+.wt-mappen a.actief span { color: #e9d9ef; }
+#changelist.wt-raster #result_list .field-map,
+#changelist.wt-raster #result_list .field-cats { display: none; }

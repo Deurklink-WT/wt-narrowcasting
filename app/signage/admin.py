@@ -16,7 +16,7 @@ from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
 
 from .media import IMAGE_EXT, VIDEO_EXT
-from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaFile, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
+from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
 
 def _netwerk_adressen():
     """IPv4-adressen van de netwerkkaarten van deze computer (zonder 127.x). Leeg als het niet lukt."""
@@ -60,7 +60,6 @@ PLACEHOLDERS = {
     "info_rows": "Ingang: F\nRijen: 1 t/m 10",
     "url": "https://",
     "location": "bijv. Foyer begane grond",
-    "tags": "bijv. horeca, kerst",
     "kicker": "bijv. Vandaag in de Pay zaal:",
 }
 
@@ -808,7 +807,8 @@ class OVSettingsAdmin(Strak):
 class MediaFileForm(forms.ModelForm):
     class Meta:
         model = MediaFile
-        fields = ["title", "file", "tags"]
+        fields = ["title", "file", "map", "categorieen"]
+        widgets = {"categorieen": forms.CheckboxSelectMultiple}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -880,9 +880,26 @@ def voeg_toe_aan_slideshow(mediafiles, show):
 
 class UploadForm(AanSlideshowVelden):
     bestanden = MeerdereBestandenField(label="Bestanden")
-    tags = forms.CharField(label="Labels", required=False,
-                           widget=forms.TextInput(attrs={"placeholder": "bijv. horeca, kerst"}))
-    field_order = ["bestanden", "tags", "slideshow", "nieuwe_slideshow"]
+    map = forms.ModelChoiceField(label="In map", queryset=MediaMap.objects.all(), required=False,
+                                 empty_label="– geen map –")
+    nieuwe_map = forms.CharField(label="of nieuwe map", required=False, max_length=100,
+                                 widget=forms.TextInput(attrs={"placeholder": "naam, bijv. Kerst"}))
+    categorieen = forms.ModelMultipleChoiceField(label="Categorieën", queryset=MediaCategorie.objects.all(),
+                                                 required=False, widget=forms.CheckboxSelectMultiple)
+    field_order = ["bestanden", "map", "nieuwe_map", "categorieen", "slideshow", "nieuwe_slideshow"]
+
+    def clean(self):
+        data = super().clean()
+        naam = (data.get("nieuwe_map") or "").strip()
+        if naam and data.get("map"):
+            self.add_error("nieuwe_map", "Kies een bestaande map óf vul een nieuwe naam in.")
+        return data
+
+    def gekozen_map(self):
+        naam = (self.cleaned_data.get("nieuwe_map") or "").strip()
+        if naam:
+            return MediaMap.objects.get_or_create(name=naam)[0]
+        return self.cleaned_data.get("map")
 
     def clean_bestanden(self):
         from . import media
@@ -897,13 +914,81 @@ class UploadForm(AanSlideshowVelden):
 @admin.register(MediaFile)
 class MediaFileAdmin(Strak):
     form = MediaFileForm
-    list_display = ["thumb", "title", "kind", "afmeting", "stand_col", "grootte", "gebruikt", "created"]
+    list_display = ["thumb", "title", "map", "cats", "kind", "afmeting", "stand_col", "grootte", "gebruikt", "created"]
     list_display_links = ["thumb", "title"]
-    list_filter = ["kind", "created"]
-    search_fields = ["title", "tags"]
+    list_filter = ["map", "categorieen", "kind", "created"]
+    search_fields = ["title", "map__name", "categorieen__name"]
     readonly_fields = ["preview", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
     list_per_page = 50
-    actions = ["aan_slideshow"]
+    actions = ["aan_slideshow", "naar_map", "categorie_erbij"]
+
+    @admin.display(description="categorieën")
+    def cats(self, obj):
+        return ", ".join(c.name for c in obj.categorieen.all()) or "–"
+
+    def changelist_view(self, request, extra_context=None):
+        # Mappenbalk boven de lijst: klik op een map om alleen die bestanden te zien.
+        huidig = request.GET.get("map__id__exact", "")
+        zonder = request.GET.get("map__isnull") == "True"
+        mappen = MediaMap.objects.annotate(n=Count("bestanden"))
+        extra = {
+            "wt_mappen": [{"pk": str(m.pk), "name": m.name, "n": m.n, "actief": huidig == str(m.pk)} for m in mappen],
+            "wt_zonder_map": MediaFile.objects.filter(map__isnull=True).count(),
+            "wt_map_alle": not huidig and not zonder,
+            "wt_map_zonder": zonder,
+        }
+        return super().changelist_view(request, {**extra, **(extra_context or {})})
+
+    @admin.action(description="Verplaatsen naar map")
+    def naar_map(self, request, queryset):
+        if "map_kiezen" in request.POST:
+            naam = (request.POST.get("nieuwe_map") or "").strip()
+            pk = request.POST.get("map")
+            if naam:
+                doel = MediaMap.objects.get_or_create(name=naam)[0]
+            elif pk == "geen":
+                doel = None
+            else:
+                doel = MediaMap.objects.filter(pk=pk).first()
+                if not doel:
+                    self.message_user(request, "Kies een map of vul een nieuwe naam in.", messages.ERROR)
+                    return None
+            n = queryset.update(map=doel)
+            self.message_user(request, f"{n} bestand(en) verplaatst naar {doel.name if doel else 'geen map'}.",
+                              messages.SUCCESS)
+            return None
+        return TemplateResponse(request, "admin/signage/mediafile/kiezen.html", {
+            **self.admin_site.each_context(request),
+            "title": "Verplaatsen naar map", "opts": self.model._meta, "bestanden": queryset.order_by("title"),
+            "action": "naar_map", "knop": "map_kiezen", "keuzes": MediaMap.objects.all(), "keuze_naam": "map",
+            "geen_optie": "– uit de map halen –", "nieuw_naam": "nieuwe_map", "nieuw_label": "of nieuwe map",
+            "action_checkbox_name": admin.helpers.ACTION_CHECKBOX_NAME,
+        })
+
+    @admin.action(description="Categorie toevoegen")
+    def categorie_erbij(self, request, queryset):
+        if "categorie_kiezen" in request.POST:
+            naam = (request.POST.get("nieuwe_categorie") or "").strip()
+            pk = request.POST.get("categorie")
+            if naam:
+                cat = MediaCategorie.objects.get_or_create(name=naam)[0]
+            else:
+                cat = MediaCategorie.objects.filter(pk=pk).first() if pk and pk.isdigit() else None
+            if not cat:
+                self.message_user(request, "Kies een categorie of vul een nieuwe naam in.", messages.ERROR)
+                return None
+            for mf in queryset:
+                mf.categorieen.add(cat)
+            self.message_user(request, f"Categorie {cat.name} toegevoegd aan {queryset.count()} bestand(en).",
+                              messages.SUCCESS)
+            return None
+        return TemplateResponse(request, "admin/signage/mediafile/kiezen.html", {
+            **self.admin_site.each_context(request),
+            "title": "Categorie toevoegen", "opts": self.model._meta, "bestanden": queryset.order_by("title"),
+            "action": "categorie_erbij", "knop": "categorie_kiezen", "keuzes": MediaCategorie.objects.all(),
+            "keuze_naam": "categorie", "geen_optie": "", "nieuw_naam": "nieuwe_categorie",
+            "nieuw_label": "of nieuwe categorie", "action_checkbox_name": admin.helpers.ACTION_CHECKBOX_NAME,
+        })
 
     @admin.action(description="Toevoegen aan een slideshow")
     def aan_slideshow(self, request, queryset):
@@ -930,8 +1015,8 @@ class MediaFileAdmin(Strak):
 
     def get_fields(self, request, obj=None):
         if obj is None:
-            return ["file", "title", "tags"]
-        return ["preview", "title", "file", "tags", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
+            return ["file", "title", "map", "categorieen"]
+        return ["preview", "title", "file", "map", "categorieen", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
 
     @admin.display(description="")
     def thumb(self, obj):
@@ -960,7 +1045,7 @@ class MediaFileAdmin(Strak):
         return media.human_size(obj.size) if obj.size else "–"
 
     def get_queryset(self, request):
-        return super().get_queryset(request).annotate(
+        return super().get_queryset(request).select_related("map").prefetch_related("categorieen").annotate(
             n_items=Count("items", distinct=True), n_sj=Count("sjablonen", distinct=True))
 
     @admin.display(description="gebruikt in")
@@ -1009,9 +1094,11 @@ class MediaFileAdmin(Strak):
         form = UploadForm(request.POST or None, request.FILES or None)
         if request.method == "POST" and form.is_valid():
             nieuw = []
+            doelmap = form.gekozen_map()
             for f in form.cleaned_data["bestanden"]:
-                mf = MediaFile(file=f, tags=form.cleaned_data["tags"], uploaded_by=request.user)
+                mf = MediaFile(file=f, map=doelmap, uploaded_by=request.user)
                 mf.save()
+                mf.categorieen.set(form.cleaned_data["categorieen"])
                 nieuw.append(mf)
             show = form.gekozen_slideshow()
             if show:
@@ -1028,6 +1115,33 @@ class MediaFileAdmin(Strak):
             "form": form,
         }
         return TemplateResponse(request, "admin/signage/mediafile/uploaden.html", context)
+
+
+class _MediaOrdeningAdmin(Strak):
+    """Mappen en categorieën: beheerd vanaf de Media-pagina, niet als los menu-item."""
+
+    list_display = ["name", "aantal"]
+    search_fields = ["name"]
+
+    def has_module_permission(self, request):
+        return False
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(n=Count("bestanden"))
+
+    @admin.display(description="bestanden", ordering="n")
+    def aantal(self, obj):
+        return obj.n
+
+
+@admin.register(MediaMap)
+class MediaMapAdmin(_MediaOrdeningAdmin):
+    pass
+
+
+@admin.register(MediaCategorie)
+class MediaCategorieAdmin(_MediaOrdeningAdmin):
+    pass
 
 
 @admin.register(Sjabloon)
