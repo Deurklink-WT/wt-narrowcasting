@@ -1,0 +1,46 @@
+/* Acties in lijsten (zie admin-acties.js): losse knoppen in een zwevende balk onderin beeld,
+   in plaats van "Actie: ---" + "Uitvoeren". */
+
+/* In de lijst: één regel uitleg of "2 geselecteerd". Het oude formulier blijft bestaan maar is onzichtbaar. */
+#changelist .actions.wt-actiebalk {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  padding: 8px 12px; min-height: 0; line-height: 1.4;
+}
+#changelist .actions.wt-actiebalk > label,
+#changelist .actions.wt-actiebalk > button[name="index"],
+#changelist .actions.wt-actiebalk > .action-counter,
+#changelist .actions.wt-actiebalk > .all,
+#changelist .actions.wt-actiebalk > .clear { display: none !important; }
+#changelist .actions.wt-actiebalk .wt-actie-hint { color: var(--body-quiet-color); }
+#changelist .actions.wt-iets-gekozen .wt-actie-hint { color: var(--wt-paars-donker); font-weight: 600; }
+#changelist .actions.wt-actiebalk .question { margin: 0; }
+
+/* De zwevende balk met knoppen. */
+.wt-actie-zwevend {
+  position: fixed; left: 50%; bottom: 18px; z-index: 1000;
+  transform: translate(-50%, 140%); opacity: 0; pointer-events: none;
+  transition: transform .18s ease, opacity .18s ease;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box;
+  padding: 10px 14px; border-radius: 8px;
+  background: var(--wt-paars-donker); color: #fff;
+  box-shadow: 0 6px 24px rgba(40, 10, 50, .35);
+}
+.wt-actie-zwevend.wt-zichtbaar { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+/* Ruimte onderaan, zodat de balk de laatste regels en knoppen niet afdekt. */
+body.wt-actiebalk-open #changelist { padding-bottom: 90px; }
+
+.wt-actie-zwevend .wt-actie-teller { margin-right: 6px; white-space: nowrap; }
+.wt-actie-zwevend .wt-actie-knop {
+  font: inherit; font-weight: 600; cursor: pointer;
+  padding: 7px 14px; border-radius: 4px; border: 0;
+  background: #fff; color: var(--wt-paars-donker);
+}
+.wt-actie-zwevend .wt-actie-knop:hover, .wt-actie-zwevend .wt-actie-knop:focus-visible { background: var(--wt-lavendel); }
+.wt-actie-zwevend .wt-actie-knop.wt-actie-gevaar { background: var(--wt-rood); color: #fff; }
+.wt-actie-zwevend .wt-actie-knop.wt-actie-gevaar:hover { background: var(--wt-rood-donker); }
+.wt-actie-zwevend .wt-actie-wis {
+  font: inherit; cursor: pointer; background: none; border: 0; padding: 4px 6px; margin-left: 4px;
+  color: #fff; text-decoration: underline; opacity: .85;
+}
+.wt-actie-zwevend .wt-actie-wis:hover { opacity: 1; }
