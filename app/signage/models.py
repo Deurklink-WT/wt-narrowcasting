@@ -38,11 +38,15 @@ class YesplanZaal(models.Model):
     is_active = models.BooleanField(
         "tonen in keuzelijsten", default=True, help_text="Uitzetten voor kleedkamers, vergaderruimtes en dergelijke."
     )
+    volgorde = models.PositiveIntegerField(
+        "volgorde", default=100,
+        help_text="Lager getal staat hoger in het dagoverzicht. Zelfde getal: op aanvangstijd.",
+    )
 
     class Meta:
         verbose_name = "Yesplan-zaal"
         verbose_name_plural = "Yesplan-zalen"
-        ordering = ["code"]
+        ordering = ["volgorde", "code"]
 
     def __str__(self):
         return self.screen_name
@@ -52,7 +56,7 @@ class YesplanZaal(models.Model):
         return self.display_name or self.description or self.code or self.yesplan_id
 
     def sort_key(self):
-        return self.screen_name.lower()
+        return (self.volgorde, self.screen_name.lower())
 
     @staticmethod
     def default_display_name(code, description):

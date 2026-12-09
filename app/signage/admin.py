@@ -98,13 +98,13 @@ class ZaalKeuzeMixin:
 
 @admin.register(YesplanZaal)
 class YesplanZaalAdmin(Strak):
-    list_display = ["display_name", "code", "description", "is_active", "gebruikt_op"]
+    list_display = ["volgorde", "display_name", "code", "description", "is_active", "gebruikt_op"]
     list_display_links = ["code"]
-    list_editable = ["display_name", "is_active"]
+    list_editable = ["volgorde", "display_name", "is_active"]
     list_filter = ["is_active"]
     search_fields = ["display_name", "code", "description"]
     readonly_fields = ["yesplan_id", "code", "description"]
-    fields = ["display_name", "is_active", "code", "description", "yesplan_id"]
+    fields = ["display_name", "volgorde", "is_active", "code", "description", "yesplan_id"]
     change_list_template = "admin/signage/yesplanzaal/change_list.html"
 
     def has_add_permission(self, request):

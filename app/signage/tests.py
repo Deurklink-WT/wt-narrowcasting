@@ -715,3 +715,18 @@ class TizenConfigTests(TestCase):
             self.assertEqual(sorted(zf.namelist()), ["config.xml", "icon.png", "index.html"])
             self.assertIn(b"http://testserver/artiesteningang/", zf.read("index.html"))
         self.assertEqual(self.client.get("/tizen/onbekend/sssp_dl.wgt").status_code, 404)
+
+
+class ZaalVolgordeTests(TestCase):
+    def test_sorteren_op_zaalvolgorde(self):
+        from .models import YesplanZaal
+
+        YesplanZaal.objects.create(yesplan_id="1", code="WTPY", display_name="PAY", volgorde=2)
+        YesplanZaal.objects.create(yesplan_id="2", code="MCGZ", display_name="Grote Zaal", volgorde=1)
+        events = [
+            {"name": "a", "location": "PAY", "location_ids": ["1"]},
+            {"name": "b", "location": "Grote Zaal", "location_ids": ["2"]},
+            {"name": "c", "location": "Onbekend"},
+            {"name": "d", "location": "PAY", "location_ids": ["1"]},
+        ]
+        self.assertEqual([e["name"] for e in yesplan.sort_by_zaal(events)], ["b", "a", "d", "c"])

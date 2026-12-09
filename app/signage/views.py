@@ -310,6 +310,7 @@ def api_dayoverview(request):
     if key:
         screen = Screen.objects.filter(key=key).select_related("group").first()
         data = yesplan.filter_for_screen(data, screen)
+    data = {**data, "events": yesplan.sort_by_zaal(data.get("events", []))}
     return JsonResponse(data)
 
 

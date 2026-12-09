@@ -348,6 +348,23 @@ def in_zalen(events, zalen):
     ]
 
 
+def sort_by_zaal(events, zalen=None):
+    """Op de volgorde van de zalen (instelbaar bij Yesplan-zalen), daarbinnen op aanvangstijd."""
+    from .models import YesplanZaal
+
+    zalen = list(YesplanZaal.objects.all()) if zalen is None else zalen
+    by_id = {z.yesplan_id: z.volgorde for z in zalen}
+    by_name = {n.lower(): z.volgorde for z in zalen for n in (z.display_name, z.code) if n}
+
+    def rank(e):
+        ranks = [by_id[i] for i in (e.get("location_ids") or []) if i in by_id]
+        ranks += [by_name[p.strip().lower()] for p in (e.get("location") or "").split(",") if p.strip().lower() in by_name]
+        return min(ranks) if ranks else 10**6
+
+    # sorted() is stabiel: bij gelijke zaalvolgorde blijft de bestaande volgorde (op tijd) staan
+    return sorted(events, key=rank)
+
+
 def filter_for_screen(data, screen):
     """Alleen de voorstellingen in de zalen die aan dit scherm (of zijn groep) gekoppeld zijn."""
     zalen = screen.agenda_zalen() if screen else []
