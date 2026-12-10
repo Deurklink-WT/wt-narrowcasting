@@ -110,6 +110,11 @@ html, body {
 }
 .ov-empty { font-size: 52px; font-weight: 700; padding: 80px 0; }
 .ov-foot { position: absolute; left: 50px; right: 50px; bottom: 44px; color: #fff; font-size: 30px; display: flex; justify-content: space-between; }
+.ov-foot > span { white-space: nowrap; }
+/* 'Laatst bekende gegevens' (Yesplan even niet bereikbaar): klein boven de balk, zodat titel en datum niet afbreken */
+.ov-foot .ov-foot-note { position: absolute; left: 0; bottom: 100%; margin-bottom: 70px; font-size: 24px;
+  color: var(--paars, #691e7c); opacity: .75; }
+.ov-foot .ov-foot-note:empty { display: none; }
 /* Liggend: titel, datum en klok op één regel naast het logo, zodat de kopbalk laag blijft */
 /* Staand: lagere kopbalk; 'Vandaag in huis' en de datum staan onderin de balk */
 #stage.portrait .ov-header { height: 210px; }
