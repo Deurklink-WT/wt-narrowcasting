@@ -432,3 +432,22 @@ class VeelSchermenTests(TestCase):
         self._vul(30)
         na = [self._vragen(u) for u in urls]
         self.assertEqual(voor, na)
+
+
+class FoutpaginaTests(TestCase):
+    def test_niet_gevonden_in_gewone_taal(self):
+        r = self.client.get("/bestaat-echt-niet/")
+        self.assertEqual(r.status_code, 404)
+        self.assertContains(r, "Deze pagina bestaat niet (meer)", status_code=404)
+
+    def test_verlopen_formulier_legt_uit_wat_er_gebeurde(self):
+        from django.test import Client
+
+        c = Client(enforce_csrf_checks=True)
+        r = c.post("/beheer/login/", {"username": "x", "password": "y"})
+        self.assertContains(r, "Deze pagina is verlopen", status_code=403)
+
+    def test_serverfout_pagina_is_te_renderen(self):
+        from django.template.loader import render_to_string
+
+        self.assertIn("Er ging iets mis", render_to_string("500.html"))

@@ -1,0 +1,29 @@
+{% load static %}<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% block titel %}{% endblock %} | Narrowcasting WT</title>
+<style>
+  body { margin: 0; font-family: "Source Sans 3", "Source Sans Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #f6f2fb; color: #222; display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+  main { background: #fff; max-width: 560px; margin: 24px; padding: 32px 36px; border-radius: 14px;
+    border-top: 8px solid #691e7c; box-shadow: 0 6px 30px rgba(60, 20, 80, .12); }
+  h1 { color: #691e7c; margin: 0 0 10px; font-size: 26px; }
+  p { font-size: 17px; line-height: 1.5; margin: 0 0 14px; }
+  .knoppen { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  a.knop { display: inline-block; padding: 10px 20px; border-radius: 8px; background: #691e7c; color: #fff;
+    text-decoration: none; font-weight: 600; }
+  a.knop.licht { background: #f2ecf8; color: #691e7c; }
+  small { color: #777; }
+</style>
+</head>
+<body>
+<main>
+  <h1>{% block kop %}{% endblock %}</h1>
+  {% block tekst %}{% endblock %}
+  <div class="knoppen">{% block knoppen %}<a class="knop" href="/beheer/">Naar het beheer</a>{% endblock %}</div>
+</main>
+</body>
+</html>

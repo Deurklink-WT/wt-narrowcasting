@@ -1,0 +1,7 @@
+{% extends "foutpagina.html" %}
+{% block titel %}Pagina verlopen{% endblock %}
+{% block kop %}Deze pagina is verlopen{% endblock %}
+{% block tekst %}<p>Je was waarschijnlijk te lang weg, of je bent intussen opnieuw ingelogd in een ander tabblad.
+Wat je net invulde is daarom <b>niet</b> opgeslagen.</p>
+<p>Ga terug, ververs de pagina (en log zo nodig opnieuw in) en probeer het nog een keer.</p>{% endblock %}
+{% block knoppen %}<a class="knop" href="javascript:history.back()">Terug</a><a class="knop licht" href="/beheer/">Naar het beheer</a>{% endblock %}
