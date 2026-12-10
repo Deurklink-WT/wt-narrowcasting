@@ -18,7 +18,7 @@ from django.views.decorators.http import require_POST
 
 from . import yesplan
 from .admin import allowed_groups, can_manage_all
-from .models import ContentItem, Screen, ScreenGroup, YesplanZaal
+from .models import ContentItem, Screen, YesplanZaal
 
 MAX_DAYS = 45
 

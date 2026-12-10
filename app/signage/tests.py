@@ -1042,3 +1042,19 @@ class YesplanSleutelLektNietTests(TestCase):
         self.assertNotIn("supergeheim123", YesplanSettings.load().last_error)
         resp = self.client.get("/api/dagoverzicht/")
         self.assertNotIn("supergeheim123", resp.content.decode())
+
+
+class HelderheidUitlezenTests(TestCase):
+    def test_live_stand_staat_bij_het_veld(self):
+        from signage import mdc
+
+        scherm = Screen.objects.create(name="Test", key="t", ip_address="192.0.2.5")
+        self.client.force_login(User.objects.create_superuser("h", "", "h"))
+        with mock.patch("signage.mdc.brightness", return_value=42):
+            r = self.client.get(f"/beheer/signage/screen/{scherm.pk}/change/")
+        form = r.context["adminform"].form
+        self.assertEqual(form.initial["brightness"], 42)
+        self.assertIn("stand van het scherm op dit moment", form.fields["brightness"].help_text)
+        with mock.patch("signage.mdc.brightness", side_effect=mdc.MDCError("weg")):
+            r = self.client.get(f"/beheer/signage/screen/{scherm.pk}/change/")
+        self.assertIn("Kon de huidige stand niet uitlezen", r.context["adminform"].form.fields["brightness"].help_text)

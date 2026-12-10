@@ -208,6 +208,7 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
         return obj
 
     def get_form(self, request, obj=None, **kwargs):
+        self.request = request  # voor de kolommen en het webadres
         form = super().get_form(request, obj, **kwargs)
         status = getattr(obj, "_helderheid_status", None)
         if status and "brightness" in form.base_fields:
@@ -271,10 +272,6 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
                                         ((u,) for u in urls))
         url = self.request.build_absolute_uri(pad)
         return format_html('<a href="{0}" target="_blank"><code>{0}</code></a>', url)
-
-    def get_form(self, request, obj=None, **kwargs):
-        self.request = request
-        return super().get_form(request, obj, **kwargs)
 
     # ---- bediening op afstand (Samsung MDC) ----
     BEDIENING = [("aan", "Aan"), ("uit", "Uit"), ("herstart", "Herstart"), ("verversen", "Ververs"),
@@ -600,10 +597,6 @@ class ContentItemAdmin(Strak):
     class Media:
         js = ["signage/admin-content.js", "signage/admin-voorbeeld.js"]
 
-    def get_queryset(self, request):
-        qs = super().get_queryset(request).select_related("media", "sjabloon__media")
-        return qs.prefetch_related("groups", "screens")
-
     # ---- kolommen ----
     @admin.display(description="")
     def thumb(self, obj):
@@ -652,7 +645,7 @@ class ContentItemAdmin(Strak):
 
     # ---- rechten per afdeling ----
     def get_queryset(self, request):
-        qs = super().get_queryset(request).prefetch_related("groups", "screens")
+        qs = super().get_queryset(request).select_related("media", "sjabloon__media").prefetch_related("groups", "screens")
         if can_manage_all(request.user):
             return qs
         return qs.filter(groups__in=allowed_groups(request.user)).distinct()
