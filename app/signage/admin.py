@@ -49,7 +49,7 @@ def _aantal_link(n, pk, param):
     if not n:
         return "–"
     url = reverse("admin:signage_contentitem_changelist") + f"?{param}={pk}"
-    return format_html('<a href="{}">{} {}</a>', url, n, "inhoud" if n == 1 else "inhouden")
+    return format_html('<a href="{}">{} {}</a>', url, n, "planning" if n == 1 else "planningen")
 
 
 def can_manage_all(user):
