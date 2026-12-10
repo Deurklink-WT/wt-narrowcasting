@@ -8,6 +8,9 @@
   margin: -46px 0 14px 20px; max-width: 70%;
 }
 .object-tools li { margin: 0 !important; }
+/* Lijst altijd onder de knoppen, anders wordt hij ernaast samengeperst als de knoppen over twee regels gaan */
+#changelist { clear: both; }
+#changelist .actions.wt-actiebalk { box-sizing: border-box; max-width: 100%; }
 .change-form #content-main > .object-tools { margin-top: -40px; }
 
 /* Vinkjes in plaats van twee keuzelijsten */
@@ -85,6 +88,11 @@
 #content .wt-account h2 { background: var(--wt-paars, #691e7c); color: #fff; }
 @media (max-width: 1024px) {
   .dashboard #content-main, .dashboard #content-related { float: none; width: auto; }
+  /* Tablet: filters onder de lijst, zodat de tabel de volle breedte krijgt */
+  #changelist { flex-direction: column; }
+  #changelist-filter { order: 2; width: auto; flex: none; align-self: stretch; margin: 20px 0 0; }
+  #main > .content, #changelist .changelist-form-container { min-width: 0; max-width: 100%; }
+  #changelist .results { overflow-x: auto; }
 }
 .wt-thumb-ico { display: inline-flex; width: 80px; height: 48px; align-items: center; justify-content: center;
   font-size: 26px; background: #f6f2fb; border-radius: 4px; }
@@ -104,3 +112,17 @@ img.wt-thumb { width: 80px; height: 48px; object-fit: cover; border-radius: 4px;
 .wt-voortgang-balk { flex: 1; height: 14px; background: #eee6f4; border-radius: 7px; overflow: hidden; }
 .wt-voortgang-balk span { display: block; height: 100%; width: 0; background: var(--wt-paars, #691e7c); transition: width .2s; }
 #wt-voortgang-tekst { color: #555; font-size: 14px; white-space: nowrap; }
+
+/* Telefoon en kleine tablet: knoppen onder de titel, vinkjes onder elkaar, brede tabellen schuiven opzij */
+@media (max-width: 767px) {
+  #content-main > .object-tools, #content > .object-tools, .change-form #content-main > .object-tools {
+    float: none; justify-content: flex-start; margin: 0 0 14px; max-width: none; }
+  #changelist .results, .dashboard .module, .wt-schermen { overflow-x: auto; }
+  .wt-vinkjes { grid-template-columns: 1fr; max-width: none; width: 100%; }
+  .wt-vinkjes label { padding: 8px 6px !important; }
+  .wt-vinkjes input { width: 20px; height: 20px; flex: none !important; }
+  .form-row .wt-vinkjes, .form-row div.wt-vinkjes { margin-left: 0 !important; }
+  .dashboard .module table td, .dashboard .module table th { white-space: normal; }
+  .wt-leeg { padding: 18px 14px; }
+  .wt-upload-knop { flex-wrap: wrap; }
+}
