@@ -1,0 +1,78 @@
+/* Aanvullingen op de huisstijl van het beheer: rustiger formulieren, vinkjes en de startpagina. */
+
+/* Kop en knoppen rechtsboven niet over elkaar heen: knoppen schuiven onder de titel als het krap wordt. */
+#content { display: flow-root; }
+#content > h1 { margin-right: 0; }
+#content-main > .object-tools, #content > .object-tools {
+  position: static; float: right; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
+  margin: -46px 0 14px 20px; max-width: 70%;
+}
+.object-tools li { margin: 0 !important; }
+.change-form #content-main > .object-tools { margin-top: -40px; }
+
+/* Vinkjes in plaats van twee keuzelijsten */
+.wt-vinkjes { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 18px;
+  max-width: 820px; padding: 2px 0; }
+.wt-vinkjes label { display: flex !important; align-items: center; gap: 7px; width: auto !important;
+  padding: 4px 6px !important; margin: 0 !important; float: none !important; border-radius: 4px; cursor: pointer;
+  font-weight: 400 !important; color: #222; line-height: 1.3; }
+.wt-vinkjes label:hover { background: var(--wt-lavendel, #f2f1ff); }
+.wt-vinkjes input { margin: 0 !important; width: 16px; height: 16px; flex: none; }
+.wt-vinkjes-leeg { margin: 4px 0 !important; color: #777; font-style: italic; }
+
+/* Lege lijst: uitleg en een knop in plaats van alleen '0 planning' */
+.wt-leeg { margin: 18px 0; padding: 26px 28px; background: #faf8fd; border: 2px dashed #d9c8ec; border-radius: 10px;
+  text-align: center; color: #444; }
+.wt-leeg h2 { color: var(--wt-paars, #691e7c) !important; font-size: 20px; margin: 0 0 6px; }
+.wt-leeg p { margin: 0 0 14px; font-size: 15px; }
+.wt-leeg .button { display: inline-block; padding: 9px 18px; color: #fff !important; text-decoration: none; }
+
+/* Status-labels in lijsten */
+.wt-label { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 12px; font-weight: 700;
+  line-height: 1.6; white-space: nowrap; }
+.wt-label-loopt, .wt-label-online { background: #e3f4e8; color: #1a7f37; }
+.wt-label-gepland { background: #fff3d6; color: #8a5300; }
+.wt-label-verlopen, .wt-label-uit, .wt-label-nooit { background: #eee; color: #666; }
+.wt-label-offline, .wt-label-fout { background: #fde4e2; color: #b3261e; }
+
+/* Kolommen die vaak lang zijn mogen afbreken, zodat de tabel binnen het scherm blijft */
+#result_list td.field-target, #result_list td.field-planning, #result_list td.field-gebruikt,
+#result_list td.field-cats, #result_list td.field-ingepland { white-space: normal; min-width: 120px; max-width: 280px; }
+#result_list .wt-klein { color: #777; font-size: 12px; }
+
+/* Dia's van een slideshow: compacter, zodat de tabel niet buiten beeld loopt */
+.wt-dias td { padding: 6px 4px !important; }
+.wt-dias td.field-volgorde input { width: 4em; }
+.wt-dias td.field-duur input { width: 4em; }
+.wt-dias td.field-overlay_tekst input { width: 12em; }
+.wt-dias .related-widget-wrapper { white-space: nowrap; }
+.wt-dias .select2-container { min-width: 180px !important; max-width: 240px; }
+.wt-dias td.field-inhoud select { max-width: 200px; }
+
+/* Startpagina */
+.wt-start { max-width: 1100px; }
+.wt-snel { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin: 0 0 26px; }
+.wt-snel a { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 10px; text-decoration: none !important;
+  background: var(--wt-paars, #691e7c); color: #fff !important; }
+.wt-snel a:hover { background: var(--wt-paars-donker, #4e1460); }
+.wt-snel a.licht { background: #f6f2fb; color: var(--wt-paars, #691e7c) !important; }
+.wt-snel a.licht:hover { background: #ece3f6; }
+.wt-snel .ico { font-size: 26px; line-height: 1; }
+.wt-snel b { display: block; font-size: 16px; }
+.wt-snel small { display: block; opacity: .85; font-size: 13px; }
+.wt-blok { margin: 0 0 26px; }
+.wt-blok > h2 { color: #000 !important; font-size: 19px; margin: 0 0 10px; }
+.wt-blok > h2 small { font-weight: 400; color: #777; font-size: 14px; margin-left: 6px; }
+.wt-meldingen { list-style: none; padding: 0; margin: 0 0 26px; }
+.wt-meldingen li { list-style: none; margin: 0 0 8px; padding: 11px 14px; border-radius: 8px; border-left: 5px solid #e8a400;
+  background: #fff7e0; font-size: 15px; }
+.wt-meldingen li.fout { border-color: #c62828; background: #fdecea; }
+.wt-meldingen li.ok { border-color: #1a7f37; background: #e9f6ec; }
+.wt-meldingen a { font-weight: 600; }
+.wt-schermen { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.wt-scherm { border: 1px solid #e8e3ee; border-radius: 10px; padding: 12px 14px; background: #fff; }
+.wt-scherm-kop { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.wt-scherm-kop a { font-weight: 700; font-size: 16px; }
+.wt-scherm p { margin: 2px 0; color: #555; font-size: 13px; }
+.wt-scherm .nu { color: #222; font-size: 14px; margin-top: 6px; }
+.wt-scherm .nu b { color: var(--wt-paars, #691e7c); }

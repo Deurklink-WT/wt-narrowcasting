@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.widgets import RelatedFieldWidgetWrapper
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count
 from django.http import HttpResponseRedirect
@@ -13,6 +14,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
+from django.utils.text import capfirst
 
 from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
 
@@ -62,8 +64,70 @@ PLACEHOLDERS = {
 }
 
 
-class Strak(admin.ModelAdmin):
-    """Basis voor alle beheerschermen: geen uitlegteksten onder de velden, korte hints in het veld zelf."""
+class Vinkjes(forms.CheckboxSelectMultiple):
+    """Vinkjes in plaats van de twee keuzelijsten met pijltjes: zien wat gekozen is en met één klik wijzigen.
+    Zonder keuzes staat er een korte uitleg in plaats van een lege plek."""
+
+    template_name = "admin/signage/widgets/vinkjes.html"
+
+    def __init__(self, *args, leeg="Er is nog niets om uit te kiezen.", **kwargs):
+        super().__init__(*args, **kwargs)
+        self.leeg = leeg
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        context["widget"]["leeg"] = self.leeg
+        return context
+
+
+LEEG_KEUZE = {
+    "zalen": "Nog geen zalen. Haal ze op bij Yesplan › Yesplan-zalen.",
+    "groups": "Nog geen schermgroepen. Maak er een bij Schermgroepen.",
+    "screens": "Nog geen schermen.",
+    "editor_groups": "Nog geen afdelingen. Maak ze bij Gebruikers en groepen › Groepen.",
+    "categorieen": "Nog geen categorieën. Je maakt ze bij Media › Categorieën.",
+}
+
+
+class NetteTitels:
+    """Paginatitels in gewone taal: 'Planning' in plaats van 'Selecteer planning om te wijzigen', en
+    'Scherm wijzigen' met hoofdletter. Ook minder knoppen onderaan: 'Opslaan en nieuwe toevoegen' is weg."""
+
+    def changelist_view(self, request, extra_context=None):
+        titel = capfirst(self.model._meta.verbose_name_plural)
+        return super().changelist_view(request, {"title": titel, **(extra_context or {})})
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        naam = capfirst(self.model._meta.verbose_name)
+        if object_id is None:
+            titel = f"{naam} toevoegen"
+        elif self.has_change_permission(request):
+            titel = f"{naam} wijzigen"
+        else:
+            titel = f"{naam} bekijken"
+        extra = {"title": titel, "show_save_and_add_another": False, **(extra_context or {})}
+        return super().changeform_view(request, object_id, form_url, extra)
+
+
+class Strak(NetteTitels, admin.ModelAdmin):
+    """Basis voor alle beheerschermen: geen uitlegteksten onder de velden, korte hints in het veld zelf,
+    vinkjes voor keuzes uit meerdere, en naast keuzelijsten alleen het plusje (geen potlood, kruis of oog:
+    met het kruis kon je per ongeluk een mediabestand of schermgroep zelf verwijderen)."""
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        field = super().formfield_for_dbfield(db_field, request, **kwargs)
+        if field is not None and isinstance(field.widget, RelatedFieldWidgetWrapper):
+            field.widget.can_change_related = False
+            field.widget.can_delete_related = False
+            field.widget.can_view_related = False
+            if isinstance(field.widget.widget, Vinkjes):
+                field.widget.can_add_related = False  # het plusje werkt alleen bij een keuzelijst
+        return field
+
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        if "widget" not in kwargs and db_field.name not in self.filter_horizontal:
+            kwargs["widget"] = Vinkjes(leeg=LEEG_KEUZE.get(db_field.name, "Er is nog niets om uit te kiezen."))
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
 
     def get_form(self, request, obj=None, **kwargs):
         form = super().get_form(request, obj, **kwargs)
@@ -134,7 +198,6 @@ class YesplanZaalAdmin(Strak):
 @admin.register(ScreenGroup)
 class ScreenGroupAdmin(ZaalKeuzeMixin, Strak):
     list_display = ["name", "description", "screen_count", "agenda"]
-    filter_horizontal = ["editor_groups", "zalen"]
     search_fields = ["name"]
 
     def get_queryset(self, request):
@@ -153,16 +216,17 @@ class ScreenGroupAdmin(ZaalKeuzeMixin, Strak):
 @admin.register(Screen)
 class ScreenAdmin(ZaalKeuzeMixin, Strak):
     list_display = ["name", "locatie", "stand", "agenda", "verbinding", "bediening"]
-    filter_horizontal = ["zalen"]
     list_filter = ["group", "location", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
-    readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note"]
+    readonly_fields = ["player_url", "verbinding_detail", "power_note"]
     actions = ["reload_players", "testbeeld", "testbeeld_uit", "zet_aan", "zet_uit", "herstart"]
     fieldsets = [
         (None, {"fields": ["name", "location", "group", "orientation", "rotation", "is_active"]}),
         ("Agenda", {"fields": ["zalen"]}),
-        ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
-        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "auto_power", "brightness", "power_note", "notes"]}),
+        ("Schermpagina", {"fields": ["key", "player_url", "verbinding_detail"]}),
+        ("Apparaat", {"fields": ["model", "ip_address", "auto_power", "brightness", "power_note", "notes"]}),
+        ("MDC (alleen als het scherm een eigen pincode of ID heeft)", {
+            "fields": ["mdc_pin", "mdc_id"], "classes": ["collapse"]}),
     ]
 
     def get_queryset(self, request):
@@ -217,7 +281,7 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
         fs = super().get_fieldsets(request, obj)
         if obj:
             return fs
-        leeg = {"player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note"}
+        leeg = {"player_url", "verbinding_detail", "power_note"}
         return [(n, {**o, "fields": [f for f in o["fields"] if f not in leeg]}) for n, o in fs]
 
     @admin.display(description="locatie · groep", ordering="location")
@@ -246,6 +310,19 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
         if not obj.last_seen:
             return format_html('<span style="color:#888">nog nooit verbonden</span>')
         return format_html('<b style="color:#c62828">● geen verbinding</b>')
+
+    @admin.display(description="verbinding")
+    def verbinding_detail(self, obj):
+        """Status, laatst gezien, IP-adres en browser in één regel in plaats van vier losse rijen."""
+        if not obj.pk:
+            return "-"
+        if not obj.last_seen:
+            return format_html('{}<br><small>Open het webadres hierboven op het scherm.</small>', self.status(obj))
+        delen = ["laatst gezien " + timezone.localtime(obj.last_seen).strftime("%d-%m-%Y %H:%M")]
+        if obj.last_ip:
+            delen.append(f"vanaf {obj.last_ip}")
+        return format_html('{} · {}<br><small class="wt-klein">{}</small>', self.status(obj), ", ".join(delen),
+                           obj.last_user_agent or "")
 
     @admin.display(description="verbinding", ordering="last_seen")
     def verbinding(self, obj):
@@ -568,7 +645,6 @@ class ContentItemAdmin(Strak):
     list_editable = ["order", "is_active"]
     list_filter = ["kind", "is_active", "groups"]
     search_fields = ["title", "heading"]
-    filter_horizontal = ["groups", "screens"]
     readonly_fields = ["preview_links", "created_by", "created", "modified"]
     actions = ["duplicate"]
     fieldsets = [

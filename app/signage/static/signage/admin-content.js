@@ -44,6 +44,11 @@
   function gekozen(id) {
     var e = document.getElementById(id + '_to') || document.getElementById(id);
     if (!e) { return []; }
+    if (!e.options) {  // vinkjes
+      return Array.prototype.map.call(e.querySelectorAll('input:checked'), function (i) {
+        return i.parentNode.textContent.trim();
+      });
+    }
     return Array.prototype.filter.call(e.options, function (o) { return e.id.slice(-3) === '_to' || o.selected; })
       .map(function (o) { return o.text; });
   }
