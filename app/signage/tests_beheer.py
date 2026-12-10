@@ -289,3 +289,28 @@ class VoorbeeldTests(TestCase):
         self.client.logout()
         item = ContentItem.objects.create(title="x", kind="dayoverview")
         self.assertEqual(self.client.get(f"/voorbeeld/{item.pk}/").status_code, 302)
+
+
+class OpslaanMeldingTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser("baas", "b@x.nl", "pw")
+        self.client.force_login(self.admin)
+        self.foyer = ScreenGroup.objects.create(name="Foyer")
+        Screen.objects.create(name="Bar staand", key="bar", group=self.foyer, orientation="portrait")
+
+    def post(self, **extra):
+        data = {"title": "Dagoverzicht", "kind": "dayoverview", "is_active": "on", "duration": 30,
+                "orientation": "all", "weekdays": list("1234567"), "order": 100, "rss_count": 5, **extra}
+        return self.client.post("/beheer/signage/contentitem/add/", data, follow=True)
+
+    def test_melding_waar_het_komt(self):
+        r = self.post(groups=[self.foyer.pk])
+        self.assertContains(r, "komt op 1 scherm: Bar staand")
+
+    def test_waarschuwing_nergens(self):
+        r = self.post()
+        self.assertContains(r, "staat op geen enkel scherm")
+
+    def test_waarschuwing_stand_past_niet(self):
+        r = self.post(groups=[self.foyer.pk], orientation="landscape")
+        self.assertContains(r, "komt nu op geen enkel actief scherm")

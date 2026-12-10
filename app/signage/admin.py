@@ -843,6 +843,29 @@ class ContentItemAdmin(Strak):
         super().save_related(request, form, formsets, change)
         if andere:
             form.instance.groups.add(*andere)
+        self._meld_waar(request, form.instance)
+
+    def _meld_waar(self, request, item):
+        """Na opslaan zeggen op hoeveel schermen het komt, of waarschuwen dat het nergens staat."""
+        from django.db.models import Q
+
+        schermen = Screen.objects.filter(is_active=True).filter(
+            Q(items=item) | Q(group__items=item)).filter(
+            orientation__in=[item.orientation] if item.orientation != "all" else ["portrait", "landscape"]).distinct()
+        n = schermen.count()
+        if not item.is_active:
+            return
+        if not (item.groups.exists() or item.screens.exists()):
+            self.message_user(request, f"Let op: '{item.title}' staat op geen enkel scherm. Kies bij 'Waar' een "
+                                       "schermgroep of scherm.", messages.WARNING)
+        elif not n:
+            self.message_user(request, f"Let op: '{item.title}' komt nu op geen enkel actief scherm "
+                                       "(geen schermen in de gekozen groep, of de stand staand/liggend past niet).",
+                              messages.WARNING)
+        else:
+            namen = ", ".join(sc.name for sc in schermen[:5]) + (f" en nog {n - 5}" if n > 5 else "")
+            self.message_user(request, f"'{item.title}' komt op {n} scherm{'en' if n != 1 else ''}: {namen}.",
+                              messages.INFO)
 
     def get_changeform_initial_data(self, request):
         """Vanuit de agenda: start/eind als '2026-12-06 14:00' meegeven."""
