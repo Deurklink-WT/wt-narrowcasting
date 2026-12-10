@@ -15,6 +15,8 @@ from .models import ScreenGroup
 # Onderdelen van het beheer zoals ze in het menu staan, met de tabellen (modellen) die erbij horen.
 ONDERDELEN = [
     ("Planning en agenda", "Wat, waar en wanneer op de schermen staat", [("signage", "contentitem")]),
+    ("Bewegwijzering", "Automatische bewegwijzering bij voorstellingen: controleren en schermen/pijlen instellen",
+     [("signage", "bewegwijzeringbesluit"), ("signage", "wegwijsregel")]),
     ("Slideshows", "Slideshows en hun dia's", [("signage", "slideshow"), ("signage", "dia")]),
     ("Media", "Afbeeldingen en video's, met mappen en categorieën",
      [("signage", "mediafile"), ("signage", "mediamap"), ("signage", "mediacategorie")]),

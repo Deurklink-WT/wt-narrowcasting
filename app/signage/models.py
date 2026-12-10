@@ -777,3 +777,76 @@ class Dia(models.Model):
         super().clean()
         if bool(self.media_id) == bool(self.inhoud_id):
             raise ValidationError("Kies per dia óf een mediabestand óf content.")
+
+
+class WegwijsRegel(models.Model):
+    """Bewegwijzering als functie van een scherm of schermgroep: welke kant op naar een zaal, en naar de uitgang.
+    Een scherm met een eigen regel voor een zaal gebruikt die; anders die van zijn schermgroep."""
+
+    screen = models.ForeignKey(Screen, verbose_name="scherm", null=True, blank=True, on_delete=models.CASCADE,
+                               related_name="wegwijs_regels")
+    group = models.ForeignKey(ScreenGroup, verbose_name="schermgroep", null=True, blank=True, on_delete=models.CASCADE,
+                              related_name="wegwijs_regels", help_text="Of: alle schermen in deze groep.")
+    zaal = models.ForeignKey(YesplanZaal, verbose_name="zaal", on_delete=models.CASCADE, related_name="wegwijs_regels")
+    pijl = models.CharField("pijl naar de zaal", max_length=10, choices=ARROW_CHOICES, blank=True)
+    info_rows = models.TextField(
+        "informatieregels", blank=True,
+        help_text="Eén regel per blok, bijv. Ingang: F. Zaal open, aanvang en einde komen vanzelf uit Yesplan.",
+    )
+    uitgang_pijl = models.CharField(
+        "pijl naar de uitgang", max_length=10, choices=ARROW_CHOICES, blank=True,
+        help_text="Na afloop van een voorstelling in deze zaal. Leeg = geen uitgangsbord.",
+    )
+
+    class Meta:
+        verbose_name = "bewegwijzeringsregel"
+        verbose_name_plural = "bewegwijzering: schermen en pijlen"
+        ordering = ["zaal__volgorde", "zaal__code", "group__name", "screen__name"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(screen__isnull=False, group__isnull=True)
+                           | models.Q(screen__isnull=True, group__isnull=False)),
+                name="wegwijsregel_scherm_of_groep",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.screen or self.group} → {self.zaal}"
+
+    def clean(self):
+        super().clean()
+        if bool(self.screen_id) == bool(self.group_id):
+            raise ValidationError("Kies een scherm óf een schermgroep.")
+        dubbel = WegwijsRegel.objects.filter(zaal_id=self.zaal_id, screen_id=self.screen_id, group_id=self.group_id)
+        if self.zaal_id and dubbel.exclude(pk=self.pk).exists():
+            raise ValidationError("Voor deze zaal is er al een regel bij dit scherm of deze groep.")
+
+
+class BewegwijzeringBesluit(models.Model):
+    """Wat een mens met een automatisch voorstel heeft gedaan. Geen besluit = het voorstel staat gewoon op het scherm."""
+
+    SOORT_ZAAL = "zaal"
+    SOORT_UITGANG = "uitgang"
+    SOORT_CHOICES = [(SOORT_ZAAL, "naar de zaal"), (SOORT_UITGANG, "naar de uitgang")]
+    GECONTROLEERD = "gecontroleerd"
+    OVERGESLAGEN = "overgeslagen"
+    AANGEPAST = "aangepast"
+    STATUS_CHOICES = [(GECONTROLEERD, "gecontroleerd"), (OVERGESLAGEN, "overgeslagen"), (AANGEPAST, "aangepast")]
+
+    day = models.DateField("dag")
+    event_id = models.CharField("voorstelling (Yesplan-id)", max_length=64)
+    screen = models.ForeignKey(Screen, on_delete=models.CASCADE, related_name="bewegwijzering_besluiten")
+    soort = models.CharField(max_length=10, choices=SOORT_CHOICES, default=SOORT_ZAAL)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES)
+    # Bij 'aangepast': het eigen planning-item. Wordt dat verwijderd, dan staat het voorstel er weer.
+    item = models.ForeignKey(ContentItem, null=True, blank=True, on_delete=models.CASCADE, related_name="bewegwijzering")
+    door = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL)
+    moment = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "bewegwijzering"
+        verbose_name_plural = "bewegwijzering"
+        unique_together = [("day", "event_id", "screen", "soort")]
+
+    def __str__(self):
+        return f"{self.day} {self.event_id} {self.screen} {self.soort}: {self.status}"

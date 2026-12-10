@@ -13,7 +13,7 @@ from django.views.decorators.cache import never_cache
 
 from urllib.parse import urlparse
 
-from . import ov, rss, tizenpkg, videodraai, yesplan
+from . import bewegwijzering, ov, rss, tizenpkg, videodraai, yesplan
 from .models import ContentItem, Screen, Sjabloon, Slideshow
 
 _HERE = Path(__file__).resolve().parent
@@ -179,7 +179,8 @@ def items_for_screen(screen):
         .select_related("media", "sjabloon__media", "rss_feed", "slideshow")
         .order_by("order", "title")
     )
-    return list(qs)
+    # Plus de automatische bewegwijzering bij voorstellingen (alleen op schermen met die functie).
+    return list(qs) + bewegwijzering.items_voor_scherm(screen)
 
 
 def _screen_payload(screen):

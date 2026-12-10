@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
 
-from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
+from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, WegwijsRegel, YesplanSettings, YesplanZaal
 
 def _netwerk_adressen():
     """IPv4-adressen van de netwerkkaarten van deze computer (zonder 127.x). Leeg als het niet lukt."""
@@ -1252,6 +1252,44 @@ class RSSFeedAdmin(Strak):
 _standaard_app_list = admin.site.get_app_list
 
 
+@admin.register(WegwijsRegel)
+class WegwijsRegelAdmin(Strak):
+    """Welke schermen (of schermgroepen) bewegwijzering tonen, met de pijl per zaal."""
+
+    list_display = ["zaal", "waar", "pijl", "info_kort", "uitgang_pijl"]
+    list_display_links = ["zaal", "waar"]
+    list_editable = ["pijl", "uitgang_pijl"]
+    list_filter = ["zaal", "group", "screen"]
+    fields = ["zaal", "screen", "group", "pijl", "info_rows", "uitgang_pijl"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("zaal", "screen", "group")
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "zaal":
+            kwargs["queryset"] = YesplanZaal.objects.filter(is_active=True)
+        if db_field.name == "screen":
+            kwargs["queryset"] = Screen.objects.filter(is_active=True)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        hints = {"screen": "één scherm", "group": "of alle schermen in een groep",
+                 "info_rows": "Ingang: F (één regel per blok; tijden komen uit Yesplan)"}
+        for name, hint in hints.items():
+            if name in form.base_fields:
+                form.base_fields[name].help_text = hint
+        return form
+
+    @admin.display(description="scherm of groep")
+    def waar(self, obj):
+        return obj.screen.name if obj.screen_id else f"Groep {obj.group.name}"
+
+    @admin.display(description="informatieregels")
+    def info_kort(self, obj):
+        return " · ".join(l.strip() for l in obj.info_rows.splitlines() if l.strip()) or "-"
+
+
 def _link(name, url):
     return {"name": name, "object_name": name.title().replace(" ", ""), "perms": {"view": True},
             "admin_url": url, "add_url": None, "view_only": True}
@@ -1259,7 +1297,7 @@ def _link(name, url):
 
 # Volgorde binnen het blok Narrowcasting
 # De route: Agenda (overzicht) › Planning (wat, waar, wanneer) › Slideshows › Media › Sjablonen, daarna de schermen.
-NARROWCASTING_VOLGORDE = ["Agenda", "ContentItem", "Slideshow", "MediaFile", "Sjabloon", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"]
+NARROWCASTING_VOLGORDE = ["Agenda", "Bewegwijzering", "WegwijsRegel", "ContentItem", "Slideshow", "MediaFile", "Sjabloon", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"]
 
 
 def _app_list_met_agenda(request, app_label=None):
@@ -1271,6 +1309,8 @@ def _app_list_met_agenda(request, app_label=None):
                 yesplan_models = [m for m in app["models"] if m["object_name"] in ("YesplanSettings", "YesplanZaal")]
                 # Schermen zoeken zit als knop op de Schermen-pagina
                 extra = [_link("Agenda", reverse("agenda"))] if request.user.has_perm("signage.view_contentitem") else []
+                if request.user.has_perm("signage.view_bewegwijzeringbesluit"):
+                    extra.append(_link("Bewegwijzering", reverse("bewegwijzering")))
                 models = [m for m in app["models"] if m not in yesplan_models] + extra
                 orde = {n: i for i, n in enumerate(NARROWCASTING_VOLGORDE)}
                 app["models"] = sorted(models, key=lambda m: orde.get(m["object_name"], 99))

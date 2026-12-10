@@ -1,0 +1,39 @@
+/* Bewegwijzering: aparte agenda met automatische voorstellen */
+.bw-legenda { display: inline-flex; gap: 14px; color: #555; font-size: 13px; flex-wrap: wrap; }
+.bw-legenda span { display: inline-flex; align-items: center; gap: 5px; }
+.bw-dot-open { background: #fff; border: 2px dashed #691e7c; box-sizing: border-box; }
+.bw-dot-gecontroleerd { background: #691e7c; }
+.bw-dot-overgeslagen { background: #c9c3cf; }
+.bw-leeg { background: #fff8e1; border-left: 4px solid #f0a500; padding: 10px 14px; border-radius: 6px; }
+
+#agenda .bw-open { background: #fbf8fd; border: 2px dashed #691e7c !important; border-left-width: 5px !important; cursor: pointer; }
+#agenda .bw-open .fc-event-main { color: #4e1460; }
+#agenda .bw-gecontroleerd { background: #691e7c; border-color: #3e0f4b; cursor: pointer; }
+#agenda .bw-gecontroleerd .fc-event-main { color: #fff; }
+#agenda .bw-overgeslagen { background: #eceaef; border-color: #b4adbb; cursor: pointer; text-decoration: line-through; }
+#agenda .bw-overgeslagen .fc-event-main { color: #777; }
+#agenda .bw-uitgang.bw-gecontroleerd { background: #be1c15; border-color: #7a1410; }
+#agenda .bw-uitgang.bw-open { border-color: #be1c15 !important; }
+#agenda .fc-list-event { cursor: pointer; }
+
+.bw-pop { width: 440px; }
+.bw-tabel { width: 100%; border-collapse: collapse; margin: 6px 0 10px; }
+.bw-tabel td { border-top: 1px solid #eee5f2; padding: 8px 4px; vertical-align: top; background: none; }
+.bw-pijl { font-size: 26px; line-height: 1; width: 34px; text-align: center; color: #691e7c; }
+.bw-naam { font-weight: 700; }
+.bw-sub { color: #666; font-size: 12px; }
+.bw-status { font-size: 12px; margin-top: 2px; color: #b26a00; }
+.bw-gecontroleerd .bw-status { color: #1a7f37; font-weight: 600; }
+.bw-overgeslagen .bw-status { color: #888; }
+.bw-overgeslagen .bw-naam { text-decoration: line-through; color: #888; }
+.bw-aangepast .bw-status { color: #691e7c; }
+.bw-acties { text-align: right; white-space: nowrap; }
+.bw-acties .bw-mini { display: block; margin: 0 0 4px auto; }
+.bw-mini {
+  border: 1px solid #d7cde0; background: #fff; color: #691e7c; border-radius: 5px; padding: 3px 9px;
+  font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.bw-mini:hover { background: #f2f1ff; }
+.bw-mini.bw-ok { background: #1a7f37; border-color: #1a7f37; color: #fff; }
+.bw-mini.bw-link { border: 0; background: none; color: #666; font-weight: 400; text-decoration: underline; padding: 0 2px; }
+.bw-knoppen { display: flex; gap: 8px; flex-wrap: wrap; }
