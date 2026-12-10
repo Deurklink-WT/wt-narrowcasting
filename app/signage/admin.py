@@ -16,7 +16,6 @@ from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django.utils.text import capfirst
 
-from .inloggen import InlogForm
 from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
 
 def _netwerk_adressen():
@@ -1549,6 +1548,8 @@ def _index_met_overzicht(request, extra_context=None):
 
 
 admin.site.index = _index_met_overzicht
+
+from .inloggen import InlogForm  # noqa: E402
 
 admin.site.login_form = InlogForm  # na te veel verkeerde wachtwoorden een kwartier wachten
 
