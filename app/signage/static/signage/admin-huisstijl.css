@@ -177,3 +177,16 @@ table.wt-rechten thead label { font-weight: 600; white-space: nowrap; }
 .field-schermgroepen ul, .field-leden ul { list-style: none; padding-left: 0; margin: 0; }
 .field-alle_schermgroepen label { width: auto !important; }
 #result_list td.field-onderdelen { white-space: normal; min-width: 420px; }
+
+/* Versie onderaan elke beheerpagina en de pagina Versie en wijzigingen */
+#footer .wt-versie { margin: 0; padding: 10px 40px 16px; font-size: 12px; text-align: right; }
+#footer .wt-versie a { color: var(--body-quiet-color); text-decoration: none; }
+#footer .wt-versie a:hover { text-decoration: underline; }
+.wt-versiepagina { max-width: 820px; }
+.wt-versiepagina table { width: 100%; }
+.wt-versiepagina th[scope="row"] { width: 180px; }
+.wt-versie-titel { margin: 24px 0 8px; }
+.wt-versieblok ul { margin: 8px 0 12px; padding-left: 28px; }
+.wt-versieblok li { margin: 4px 0; line-height: 1.45; list-style: disc; }
+.wt-versie-datum { font-weight: normal; opacity: .8; margin-left: 6px; }
+.wt-versie-nu { font-size: 11px; background: #fff; color: var(--header-bg, #000); border-radius: 10px; padding: 1px 8px; margin-left: 6px; vertical-align: middle; }

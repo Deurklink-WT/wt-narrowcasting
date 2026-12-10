@@ -138,6 +138,9 @@ cd /opt/wt-narrowcasting
 
 Dit maakt eerst een back-up, haalt de nieuwe versie op en herstart. De schermen laden de nieuwe player vanzelf.
 
+Welke versie er draait staat onderaan elke beheerpagina; de link daar opent *Versie en wijzigingen* met per versie
+wat er veranderd is. Dat overzicht staat in `app/WIJZIGINGEN.md`: zet bij elke wijziging bovenaan een nieuwe versie.
+
 ## Back-up
 
 ```bash

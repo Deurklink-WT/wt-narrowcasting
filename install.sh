@@ -23,6 +23,7 @@ if [ ! -f .env ]; then
   chmod 600 .env
 fi
 
+./bouwinfo.sh
 say "Bouwen en starten (de eerste keer duurt dit een paar minuten)"
 docker compose up -d --build
 

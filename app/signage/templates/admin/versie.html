@@ -1,0 +1,24 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Beheer</a> › Versie en wijzigingen</div>{% endblock %}
+{% block content %}
+<div id="content-main" class="wt-versiepagina">
+  <div class="module">
+    <h2>Wat draait er nu</h2>
+    <table>
+      <tr><th scope="row">Versie</th><td><b>{{ versie.nummer }}</b></td></tr>
+      <tr><th scope="row">Code (commit)</th><td>{% if versie.commit %}<code>{{ versie.commit }}</code>{% if versie.tak %} op tak <code>{{ versie.tak }}</code>{% endif %}{% else %}onbekend{% endif %}</td></tr>
+      {% if versie.commitdatum %}<tr><th scope="row">Code van</th><td>{{ versie.commitdatum }}</td></tr>{% endif %}
+      {% if versie.geinstalleerd %}<tr><th scope="row">Geïnstalleerd op</th><td>{{ versie.geinstalleerd }}</td></tr>{% endif %}
+    </table>
+  </div>
+  <h2 class="wt-versie-titel">Wijzigingen per versie</h2>
+  {% for v in versies %}
+  <div class="module wt-versieblok">
+    <h2>Versie {{ v.nummer }}{% if v.datum %} <span class="wt-versie-datum">{{ v.datum }}</span>{% endif %}{% if forloop.first %} <span class="wt-versie-nu">nu</span>{% endif %}</h2>
+    <ul>{% for p in v.punten %}<li>{{ p }}</li>{% endfor %}</ul>
+  </div>
+  {% empty %}
+  <p>Geen wijzigingenoverzicht gevonden.</p>
+  {% endfor %}
+</div>
+{% endblock %}
