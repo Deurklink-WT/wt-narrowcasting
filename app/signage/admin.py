@@ -137,7 +137,19 @@ class Strak(NetteTitels, admin.ModelAdmin):
     met het kruis kon je per ongeluk een mediabestand of schermgroep zelf verwijderen)."""
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
-        return _alleen_plusje(super().formfield_for_dbfield(db_field, request, **kwargs))
+        field = _alleen_plusje(super().formfield_for_dbfield(db_field, request, **kwargs))
+        if field is None:
+            return field
+        w = field.widget
+        # Tijden als 19:30 in plaats van 19:30:00
+        if isinstance(w, forms.SplitDateTimeWidget):
+            w.widgets[1].format = "%H:%M"
+        elif isinstance(w, forms.TimeInput):
+            w.format = "%H:%M"
+        # Lijstjes (één per regel) niet tien regels hoog
+        if isinstance(w, forms.Textarea):
+            w.attrs["rows"] = 4
+        return field
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         if "widget" not in kwargs and db_field.name not in self.filter_horizontal:
@@ -551,7 +563,7 @@ def tijdvak(show):
 
 class ContentItemForm(forms.ModelForm):
     weekdays = forms.MultipleChoiceField(
-        label="dagen",
+        label="Dagen",
         choices=WEEKDAY_CHOICES,
         widget=forms.CheckboxSelectMultiple,
         required=False,
@@ -563,7 +575,7 @@ class ContentItemForm(forms.ModelForm):
         fields = "__all__"
 
     voorstelling = forms.ChoiceField(
-        label="voorstelling uit Yesplan", required=False,
+        label="Voorstelling uit Yesplan", required=False,
     )
 
     def __init__(self, *args, **kwargs):
@@ -870,8 +882,47 @@ class ContentItemAdmin(Strak):
         self.message_user(request, "Kopie gemaakt (staat nog uit).", messages.SUCCESS)
 
 
+def geheim_veld_form(model, veld):
+    """Formulier waarin een sleutel niet leesbaar op het scherm staat (meekijkers, schermafdrukken).
+    Leeg laten = de bewaarde sleutel blijft staan."""
+
+    class GeheimForm(forms.ModelForm):
+        class Meta:
+            fields = "__all__"
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            f = self.fields.get(veld)
+            if f is None:
+                return
+            bewaard = bool(getattr(self.instance, veld, ""))
+            f.required = False
+            f.widget = forms.PasswordInput(render_value=False, attrs={
+                "autocomplete": "new-password", "class": "vTextField",
+                "placeholder": "•••••••• bewaard (leeg laten = niet wijzigen)" if bewaard else "plak hier de sleutel",
+            })
+
+        def clean(self):
+            data = super().clean()
+            if not data.get(veld) and self.instance.pk:
+                data[veld] = getattr(type(self.instance).objects.get(pk=self.instance.pk), veld)
+            return data
+
+    GeheimForm.Meta.model = model
+    return GeheimForm
+
+
+class EnkelInstellingMixin:
+    """Instellingen met maar één rij: titel 'Yesplan-instellingen' zonder 'wijzigen' en zonder dubbele ondertitel."""
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        extra = {"title": capfirst(self.model._meta.verbose_name), "subtitle": None, **(extra_context or {})}
+        return super().changeform_view(request, object_id, form_url, extra)
+
+
 @admin.register(YesplanSettings)
-class YesplanSettingsAdmin(Strak):
+class YesplanSettingsAdmin(EnkelInstellingMixin, Strak):
+    form = geheim_veld_form(YesplanSettings, "api_key")
     readonly_fields = ["status", "help_links"]
     fieldsets = [
         ("Status", {"fields": ["status", "help_links"]}),
@@ -916,7 +967,8 @@ class YesplanSettingsAdmin(Strak):
 
 
 @admin.register(OVSettings)
-class OVSettingsAdmin(Strak):
+class OVSettingsAdmin(EnkelInstellingMixin, Strak):
+    form = geheim_veld_form(OVSettings, "ns_api_key")
     readonly_fields = ["status"]
     fields = ["status", "station_code", "station_name", "ns_api_key"]
 

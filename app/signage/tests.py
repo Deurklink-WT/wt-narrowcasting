@@ -234,7 +234,7 @@ class AgendaTests(TestCase):
     def test_formulier_vooringevuld(self):
         resp = self.client.get("/beheer/signage/contentitem/add/", {"start": "2026-12-07 18:00", "groups": self.group.pk})
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, 'value="18:00:00"')
+        self.assertContains(resp, 'value="18:00"')
 
 
 class MenuTests(TestCase):
@@ -594,7 +594,7 @@ class VoorstellingKoppelenTests(TestCase):
         with mock.patch("signage.yesplan.upcoming", return_value=[self.SHOW]):
             r = self.client.get("/beheer/signage/contentitem/add/", {"kind": "template", "voorstelling": "2026-12-12|77"})
             self.assertContains(r, "PAY. Zaal · CATS")
-            self.assertContains(r, 'value="19:15:00"')  # tijden staan meteen ingevuld
+            self.assertContains(r, 'value="19:15"')  # tijden staan meteen ingevuld
             r = self.client.post("/beheer/signage/contentitem/add/", {
                 "title": "Bewegwijzering CATS", "kind": "template", "is_active": "on", "duration": 10, "orientation": "all",
                 "rss_count": 5, "order": 100, "weekdays": list("1234567"), "groups": [group.pk],

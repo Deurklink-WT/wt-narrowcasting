@@ -96,3 +96,11 @@ img.wt-thumb { width: 80px; height: 48px; object-fit: cover; border-radius: 4px;
   text-transform: uppercase; letter-spacing: 0.5px; padding: 3px 12px; line-height: 1.6; border-radius: 6px;
   background: var(--object-tools-bg); color: var(--object-tools-fg, #fff); }
 .wt-tool-form button:hover { background: var(--object-tools-hover-bg); }
+/* Uploaden: grotere knop en voortgangsbalk */
+.wt-upload-knop { display: flex; align-items: center; gap: 16px; margin-top: 14px; }
+.wt-upload-knop .button { padding: 10px 26px !important; font-size: 15px !important; }
+.wt-voortgang { display: flex; align-items: center; gap: 12px; flex: 1; max-width: 560px; }
+.wt-voortgang[hidden] { display: none; }
+.wt-voortgang-balk { flex: 1; height: 14px; background: #eee6f4; border-radius: 7px; overflow: hidden; }
+.wt-voortgang-balk span { display: block; height: 100%; width: 0; background: var(--wt-paars, #691e7c); transition: width .2s; }
+#wt-voortgang-tekst { color: #555; font-size: 14px; white-space: nowrap; }

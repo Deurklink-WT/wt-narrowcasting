@@ -232,3 +232,39 @@ class BeveiligingTests(TestCase):
         with mock.patch("signage.yesplan.sync_zalen", return_value=(1, 3)) as sync:
             self.client.post("/beheer/signage/yesplanzaal/ophalen/")
             sync.assert_not_called()
+
+
+class InstellingenTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser("baas", "b@x.nl", "pw")
+        self.client.force_login(self.admin)
+
+    def test_sleutel_niet_zichtbaar_en_blijft_bewaard(self):
+        from .models import YesplanSettings
+
+        cfg = YesplanSettings.load()
+        cfg.api_key = "supergeheim123"
+        cfg.save()
+        url = f"/beheer/signage/yesplansettings/{cfg.pk}/change/"
+        r = self.client.get(url)
+        self.assertNotContains(r, "supergeheim123")
+        self.assertContains(r, "bewaard (leeg laten")
+        self.assertContains(r, "<h1>Yesplan-instellingen</h1>", html=True)
+        data = {"base_url": "https://wt.yesplan.nl", "api_key": "", "cache_minutes": 5,
+                "start_field": "a", "end_field": "b", "title": "Vandaag", "exclude_words": "", "exclude_statuses": ""}
+        r = self.client.post(url, data)
+        self.assertEqual(r.status_code, 302)
+        cfg.refresh_from_db()
+        self.assertEqual(cfg.api_key, "supergeheim123")
+        self.assertEqual(cfg.base_url, "https://wt.yesplan.nl")
+        data["api_key"] = "nieuw456"
+        self.client.post(url, data)
+        cfg.refresh_from_db()
+        self.assertEqual(cfg.api_key, "nieuw456")
+
+    def test_tijden_zonder_seconden(self):
+        from datetime import time
+
+        item = ContentItem.objects.create(title="x", kind="dayoverview", time_from=time(18, 30))
+        r = self.client.get(f"/beheer/signage/contentitem/{item.pk}/change/")
+        self.assertContains(r, 'value="18:30"')
