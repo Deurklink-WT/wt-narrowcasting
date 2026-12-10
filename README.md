@@ -69,6 +69,10 @@ De server start na een herstart van de container of Proxmox vanzelf weer op.
 
 ## Dagelijks gebruik
 
+**De startpagina** van het beheer laat in één oogopslag zien of alles draait: knoppen voor *Nieuwe planning*,
+*Bestanden uploaden*, *Agenda* en *Schermen*, meldingen (scherm zonder verbinding, Yesplan-fout, planning die
+nergens staat of verlopen is), per scherm wat er nu op staat, en wat het laatst is gewijzigd.
+
 **Zo werkt het beheer** (menu links, van boven naar beneden):
 
 1. **Agenda**: wat staat wanneer op welk scherm, samen met de voorstellingen uit Yesplan.
@@ -80,7 +84,9 @@ De server start na een herstart van de container of Proxmox vanzelf weer op.
    bestaande bestanden aanvinken → actie *Toevoegen aan een slideshow*.
 5. **Sjablonen**: de huisstijl-opmaak voor bewegwijzering, mededelingen, menukaarten enz.
 
-Na opslaan staat het binnen een minuut op het scherm.
+Na opslaan staat het binnen een minuut op het scherm. Bovenaan verschijnt op welke schermen het komt, of een
+waarschuwing als het op geen enkel scherm komt. In de lijst *Planning* filter je rechts op status: *loopt nu*,
+*gepland*, *verlopen*, *uitgezet* of *op geen enkel scherm*.
 
 Tips voor bestanden:
 - Staand: 1080 × 1920 pixels. Liggend: 1920 × 1080.
@@ -168,6 +174,7 @@ docker compose exec -T web tar -C /data -xzf - < backups/media-JJJJMMDD-UUMM.tar
 | Alles herstarten | `docker compose restart` |
 | Stoppen | `docker compose down` (data blijft bewaard) |
 | Wachtwoord vergeten | `docker compose exec web python manage.py changepassword <naam>` |
+| Geblokkeerd na te vaak een fout wachtwoord | een kwartier wachten, of `docker compose exec web python manage.py shell -c "from django.core.cache import cache; cache.clear()"` |
 | Extra beheerder | `docker compose exec web python manage.py createsuperuser` |
 
 ---
@@ -177,5 +184,6 @@ docker compose exec -T web tar -C /data -xzf - < backups/media-JJJJMMDD-UUMM.tar
 - Python 3.12, Django 5.2, PostgreSQL 16, gunicorn, nginx; alles in Docker Compose.
 - `app/signage/`: modellen, beheer (`admin.py`), Yesplan-koppeling (`yesplan.py`), player (`static/signage/player.js`).
 - Instellingen via `.env` (zie `.env.example`); `install.sh` maakt die aan.
-- Tests: `docker compose exec web python manage.py test signage`.
+- Tests: `docker compose exec web python manage.py test signage` (`tests.py` en `tests_beheer.py`).
+- Startpagina: `startpagina.py`; inlogrem (8 fouten = 15 minuten wachten): `inloggen.py`.
 - Lokaal zonder Docker: `pip install -r requirements.txt && cd app && python manage.py migrate && python manage.py seed_demo && DJANGO_DEBUG=1 python manage.py runserver` (gebruikt SQLite).
