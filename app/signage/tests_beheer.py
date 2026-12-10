@@ -399,3 +399,36 @@ class SlideshowEnMediaLijstTests(TestCase):
         r = self.client.get("/beheer/signage/mediafile/?gebruik=ja")
         self.assertNotContains(r, "vergeten")
         self.assertContains(r, "film")
+
+
+class VeelSchermenTests(TestCase):
+    """Met veel schermen en planning blijft het aantal databasevragen gelijk (geen vraag per scherm)."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser("baas", "b@x.nl", "pw"))
+        self.groepen = [ScreenGroup.objects.create(name=f"Groep {i}") for i in range(4)]
+
+    def _vul(self, n):
+        start = Screen.objects.count()
+        for i in range(start, start + n):
+            s = Screen.objects.create(name=f"Scherm {i}", key=f"s{i}", group=self.groepen[i % 4])
+            item = ContentItem.objects.create(title=f"Item {i}", kind="dayoverview")
+            item.groups.add(self.groepen[i % 4])
+            item.screens.add(s)
+
+    def _vragen(self, url):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.client.get(url)
+        with CaptureQueriesContext(connection) as ctx:
+            self.assertEqual(self.client.get(url).status_code, 200)
+        return len(ctx.captured_queries)
+
+    def test_aantal_vragen_groeit_niet_mee(self):
+        urls = ["/beheer/", "/beheer/signage/screen/", "/beheer/signage/contentitem/", "/api/player/s1/"]
+        self._vul(3)
+        voor = [self._vragen(u) for u in urls]
+        self._vul(30)
+        na = [self._vragen(u) for u in urls]
+        self.assertEqual(voor, na)

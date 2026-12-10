@@ -32,7 +32,11 @@ def _lopende_items(nu):
     """Alle planning die nu speelt, met de schermen en groepen erbij: één keer ophalen voor alle schermen."""
     items = (ContentItem.objects.filter(is_active=True).select_related("slideshow")
              .prefetch_related("groups", "screens").order_by("order", "title"))
-    return [i for i in items if i.plays_at(nu)]
+    lopend = [i for i in items if i.plays_at(nu)]
+    for i in lopend:  # één keer uitrekenen in plaats van per scherm opnieuw
+        i.wt_schermen = {s.pk for s in i.screens.all()}
+        i.wt_groepen = {g.pk for g in i.groups.all()}
+    return lopend
 
 
 def _nu_op(screen, lopend):
@@ -41,8 +45,7 @@ def _nu_op(screen, lopend):
     for item in lopend:
         if item.orientation not in ("all", screen.orientation):
             continue
-        if not (screen.pk in {s.pk for s in item.screens.all()}
-                or (screen.group_id and screen.group_id in {g.pk for g in item.groups.all()})):
+        if not (screen.pk in item.wt_schermen or (screen.group_id and screen.group_id in item.wt_groepen)):
             continue
         titels.append(item.slideshow.name if item.kind == ContentItem.KIND_SLIDESHOW and item.slideshow_id
                       else item.title)
