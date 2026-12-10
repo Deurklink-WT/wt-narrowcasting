@@ -754,7 +754,7 @@ class ContentItemAdmin(Strak):
     list_editable = ["order", "is_active"]
     list_filter = [StatusFilter, SoortFilter, "groups"]
     search_fields = ["title", "heading"]
-    readonly_fields = ["preview_links", "created_by", "created", "modified"]
+    readonly_fields = ["preview_links", "gemaakt_door", "created", "modified"]
     actions = ["duplicate"]
     fieldsets = [
         (None, {"fields": ["title", "kind", "is_active", "preview_links"]}),
@@ -765,7 +765,7 @@ class ContentItemAdmin(Strak):
         ),
         ("Waar", {"fields": ["groups", "screens"]}),
         ("Wanneer", {"fields": ["start", "end", "weekdays", "time_from", "time_to", "order"]}),
-        ("Gegevens", {"fields": ["created_by", "created", "modified"], "classes": ["collapse"]}),
+        ("Gegevens", {"fields": ["gemaakt_door", "created", "modified"], "classes": ["collapse"]}),
     ]
 
     class Media:
@@ -820,6 +820,10 @@ class ContentItemAdmin(Strak):
     def preview_links(self, obj):
         return voorbeeld_links(reverse("preview", args=[obj.pk]))
 
+    @admin.display(description="gemaakt door")
+    def gemaakt_door(self, obj):
+        return _naam(obj.created_by)
+
     # ---- rechten per afdeling ----
     def get_queryset(self, request):
         qs = super().get_queryset(request).select_related("media", "sjabloon__media", "slideshow").prefetch_related(
@@ -829,7 +833,7 @@ class ContentItemAdmin(Strak):
         return qs.filter(groups__in=allowed_groups(request.user)).distinct()
 
     def get_fieldsets(self, request, obj=None):
-        weg = set() if obj else {"preview_links", "created_by", "created", "modified"}
+        weg = set() if obj else {"preview_links", "gemaakt_door", "created", "modified"}
         if not can_manage_all(request.user):
             weg.add("screens")
         out = []
@@ -972,7 +976,7 @@ class YesplanSettingsAdmin(EnkelInstellingMixin, Strak):
     ]
 
     def has_add_permission(self, request):
-        return super().has_add_permission(request) and not YesplanSettings.objects.exists()
+        return False  # er is er altijd precies één: de lijst maakt hem zo nodig aan en opent hem
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -1013,7 +1017,7 @@ class OVSettingsAdmin(EnkelInstellingMixin, Strak):
     fields = ["status", "station_code", "station_name", "ns_api_key"]
 
     def has_add_permission(self, request):
-        return super().has_add_permission(request) and not OVSettings.objects.exists()
+        return False  # er is er altijd precies één: de lijst maakt hem zo nodig aan en opent hem
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -1049,8 +1053,9 @@ class MediaFileForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["title"].required = False
-        self.fields["title"].widget.attrs["placeholder"] = "naam van het bestand"
+        if "title" in self.fields:  # niet bij alleen-bekijken (dan heeft het formulier geen velden)
+            self.fields["title"].required = False
+            self.fields["title"].widget.attrs["placeholder"] = "naam van het bestand"
 
     def clean_file(self):
         from . import media
@@ -1153,6 +1158,13 @@ def _media_in_gebruik(m):
             or m.overlay_dias.exists() or m.overlay_slideshows.exists())
 
 
+def _naam(user):
+    """Naam van een gebruiker als gewone tekst (geen link naar het gebruikersbeheer, dat niet iedereen mag zien)."""
+    if not user:
+        return "–"
+    return user.get_full_name() or user.username
+
+
 class GebruikFilter(admin.SimpleListFilter):
     """Om op te ruimen: welke bestanden nergens (meer) in staan."""
     title = "gebruik"
@@ -1181,7 +1193,7 @@ class MediaFileAdmin(Strak):
     list_display_links = ["thumb", "title"]
     list_filter = [GebruikFilter, "map", "categorieen", "kind", "created"]
     search_fields = ["title", "map__name", "categorieen__name"]
-    readonly_fields = ["preview", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
+    readonly_fields = ["preview", "kind", "afmeting", "grootte", "gebruikt", "geupload_door", "created"]
     list_per_page = 50
     actions = ["aan_slideshow", "naar_map", "categorie_erbij"]
 
@@ -1292,7 +1304,11 @@ class MediaFileAdmin(Strak):
     def get_fields(self, request, obj=None):
         if obj is None:
             return ["file", "title", "map", "categorieen"]
-        return ["preview", "title", "file", "map", "categorieen", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
+        return ["preview", "title", "file", "map", "categorieen", "kind", "afmeting", "grootte", "gebruikt", "geupload_door", "created"]
+
+    @admin.display(description="geüpload door")
+    def geupload_door(self, obj):
+        return _naam(obj.uploaded_by)
 
     @admin.display(description="")
     def thumb(self, obj):

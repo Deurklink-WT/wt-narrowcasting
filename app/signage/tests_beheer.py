@@ -451,3 +451,59 @@ class FoutpaginaTests(TestCase):
         from django.template.loader import render_to_string
 
         self.assertIn("Er ging iets mis", render_to_string("500.html"))
+
+
+class RondgangPerRolTests(TestCase):
+    """Loop als gewone medewerker alle links in het beheer af: geen enkele mag een fout of 'geen toegang' geven."""
+
+    def setUp(self):
+        from django.contrib.auth.models import Permission
+
+        from .models import MediaFile
+
+        baas = User.objects.create_superuser("baas", "b@x.nl", "pw")
+        foyer = ScreenGroup.objects.create(name="Foyer")
+        Screen.objects.create(name="Bar", key="bar", group=foyer)
+        MediaFile.objects.create(title="poster", file="media/p.jpg", kind="image", width=1, height=1, size=1,
+                                 uploaded_by=baas)
+        item = ContentItem.objects.create(title="Welkom", kind="dayoverview", created_by=baas)
+        item.groups.add(foyer)
+        self.kijker = Group.objects.create(name="Alleen kijken")
+        self.kijker.permissions.set(Permission.objects.filter(codename__startswith="view_"))
+        self.kijker.screengroup_set.add(foyer)
+        self.gebruiker = User.objects.create_user("kijker", password="x", is_staff=True)
+        self.gebruiker.groups.add(self.kijker)
+
+    def _rondgang(self):
+        import re
+
+        self.client.force_login(self.gebruiker)
+        gezien, rij, fouten = set(), [("/beheer/", "")], []
+        while rij and len(gezien) < 150:
+            url, van = rij.pop(0)
+            if url in gezien:
+                continue
+            gezien.add(url)
+            r = self.client.get(url)
+            if r.status_code >= 400:
+                fouten.append(f"{url} gaf {r.status_code} (link op {van})")
+                continue
+            if r.status_code != 200 or "html" not in r.get("Content-Type", ""):
+                continue
+            for href in re.findall(r'href="(/beheer/[^"#?]*)"', r.content.decode()):
+                if not any(x in href for x in ("logout", "jsi18n", "password_change")):
+                    rij.append((href, url))
+        return gezien, fouten
+
+    def test_alleen_kijken(self):
+        gezien, fouten = self._rondgang()
+        self.assertGreater(len(gezien), 15)
+        self.assertEqual(fouten, [])
+
+    def test_planning_maken(self):
+        from django.contrib.auth.models import Permission
+
+        self.kijker.permissions.add(*Permission.objects.filter(codename__in=[
+            "add_contentitem", "change_contentitem", "add_mediafile", "change_mediafile"]))
+        gezien, fouten = self._rondgang()
+        self.assertEqual(fouten, [])
