@@ -1022,3 +1022,23 @@ class TijdschemaTijdenTests(TestCase):
 
         self.assertEqual(pauze({"pause_start_text": "21:00", "pause_end_text": "21:25"}), "21:00 – 21:25")
         self.assertEqual(pauze({"pause_end_text": "21:25"}), "tot 21:25")
+
+
+class YesplanSleutelLektNietTests(TestCase):
+    def test_sleutel_niet_in_foutmelding(self):
+        import requests
+
+        cfg = YesplanSettings.load()
+        cfg.base_url, cfg.api_key = "https://theater.yesplan.nl", "supergeheim123"
+        cfg.save()
+        from django.core.cache import cache
+
+        cache.clear()
+        fout = requests.ConnectionError(
+            "HTTPSConnectionPool: Max retries exceeded with url: /api/events/date:01-01-2027?api_key=supergeheim123")
+        with mock.patch("signage.yesplan.requests.get", side_effect=fout):
+            data = yesplan.day_overview(force=True)
+        self.assertNotIn("supergeheim123", data["error"])
+        self.assertNotIn("supergeheim123", YesplanSettings.load().last_error)
+        resp = self.client.get("/api/dagoverzicht/")
+        self.assertNotIn("supergeheim123", resp.content.decode())
