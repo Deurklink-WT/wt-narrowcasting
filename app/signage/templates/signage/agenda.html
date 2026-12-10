@@ -5,7 +5,7 @@
 <script src="{% static 'signage/fullcalendar/index.global.min.js' %}"></script>
 <script src="{% static 'signage/fullcalendar/nl.global.min.js' %}"></script>
 {% endblock %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Beheer</a> › Agenda</div>{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Voorpagina</a> › Agenda</div>{% endblock %}
 {% block content %}
 <div id="agenda-app">
   <div class="agenda-bar">
@@ -229,13 +229,20 @@
 
   var initialView = 'timeGridWeek';
   try { initialView = JSON.parse(localStorage.getItem('wtnc-agenda') || '{}').v || initialView; } catch (e) {}
+  // Op een telefoon zijn de kolommen onleesbaar smal: daar is de agenda een lijst (per dag of per week).
+  var smal = window.innerWidth < 700;
+  if (smal && initialView.indexOf('list') !== 0) { initialView = 'listDay'; }
+  if (!smal && initialView.indexOf('list') === 0) { initialView = 'timeGridWeek'; }
 
   var cal = new FullCalendar.Calendar(document.getElementById('agenda'), {
     locale: 'nl',
     firstDay: 1,
     initialView: initialView,
-    headerToolbar: { left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,dayGridMonth' },
-    buttonText: { today: 'Vandaag', day: 'Dag', week: 'Week', month: 'Maand' },
+    headerToolbar: smal ? { left: 'prev,next today', center: '', right: 'listDay,listWeek' }
+      : { left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,dayGridMonth' },
+    footerToolbar: smal ? { center: 'title' } : false,
+    buttonText: { today: 'Vandaag', day: 'Dag', week: 'Week', month: 'Maand', listDay: 'Dag', listWeek: 'Week' },
+    noEventsContent: 'Niets gepland',
     allDaySlot: false,
     height: 'auto',
     expandRows: true,
@@ -283,6 +290,14 @@
     eventContent: function (arg) {
       if (arg.event.allDay || arg.view.type === 'dayGridMonth') { return true; }
       var p = arg.event.extendedProps;
+      if (arg.view.type.indexOf('list') === 0) {
+        // Lijst (telefoon): titel met zaal of soort eronder.
+        var li = document.createElement('div');
+        var lt = document.createElement('b'); lt.textContent = arg.event.title; li.appendChild(lt);
+        var ls = p.bron === 'yesplan' ? p.zaal : (p.soort + (p.op ? ' · ' + p.op : ''));
+        if (ls) { var lz = document.createElement('div'); lz.className = 'ev-sub'; lz.textContent = ls; li.appendChild(lz); }
+        return { domNodes: [li] };
+      }
       var wrap = document.createElement('div');
       wrap.className = 'ev-wrap';
       var n = document.createElement('div'); n.className = 'ev-line';
