@@ -78,6 +78,20 @@
   window.onerror = function (msg, bron, regel) {
     meld('Scriptfout: ' + msg + (regel ? ' (regel ' + regel + ')' : ''));
   };
+  // Eigen kleine vraag (alleen als er iets te melden is), los van het ophalen van de afspeellijst.
+  function stuurMeldingen() {
+    if (!meldingen.length || !cfg.screen.key || cfg.preview) { return; }
+    var mee = meldingen.slice(0);
+    var url = cfg.api + (cfg.api.indexOf('?') < 0 ? '?' : '&') + 'alleen=melden&meld=' +
+      encodeURIComponent(JSON.stringify(mee));
+    getJSON(url, function () {
+      // Verstuurd: uit de wachtrij (wat er intussen bij kwam blijft staan).
+      meldingen.splice(0, Math.min(mee.length, meldingen.length));
+    });
+  }
+  meld('Speler gestart', 'info');
+  setTimeout(stuurMeldingen, 5000);
+  setInterval(stuurMeldingen, POLL_MS);
 
   /* ---------- tijd ---------- */
 
@@ -174,6 +188,7 @@
   var VIDEO_HAPERT_MS = 20000;
   function bewaakVideo(v, onEnded, item) {
     var laatsteTijd = -1, sinds = Date.now();
+    v.addEventListener('error', function () { meld('Video ' + naam(item) + ' gaf een fout tijdens het afspelen'); });
     var t = setInterval(function () {
       if (!v.isConnected || v.ended) { clearInterval(t); return; }
       if (v.currentTime !== laatsteTijd) { laatsteTijd = v.currentTime; sinds = Date.now(); return; }
@@ -220,11 +235,7 @@
       bewaakVideo(v, opnieuw, item);
       done(v);
     };
-    v.onerror = function () {
-      clearTimeout(waakhond);
-      if (!started) { started = true; done(null); }
-      else { meld('Video ' + naam(item) + ' gaf een fout tijdens het afspelen'); onEnded(); }
-    };
+    v.onerror = function () { clearTimeout(waakhond); if (!started) { started = true; done(null); } else { onEnded(); } };
     v.onended = function () { onEnded(); };
     // Vooraf gedraaid filmpje (scherm dat de player zelf draait): de draaiing van het podium
     // ongedaan maken, zodat Samsung's videolaag hem precies goed over het scherm legt.
@@ -961,13 +972,8 @@
   }
 
   function refreshPlaylist(first) {
-    var mee = meldingen.slice(0);
-    var url = cfg.api;
-    if (mee.length) { url += (url.indexOf('?') < 0 ? '?' : '&') + 'meld=' + encodeURIComponent(JSON.stringify(mee)); }
-    getJSON(url, function (data) {
+    getJSON(cfg.api, function (data) {
       markOnline(true);
-      // Verstuurd: uit de wachtrij (wat er intussen bij kwam blijft staan).
-      meldingen.splice(0, Math.min(mee.length, meldingen.length));
       if (data.player_version && data.player_version !== cfg.player_version) { return window.location.reload(); }
       if (data.screen && cfg.screen.reload_token && data.screen.reload_token !== cfg.screen.reload_token) {
         return window.location.reload();
@@ -990,7 +996,6 @@
 
   layout();
   showIdentify(cfg.screen.identify);
-  meld('Speler gestart', 'info');
   refreshPlaylist(true);
   setInterval(refreshPlaylist, POLL_MS);
   setInterval(refreshOverview, OVERVIEW_POLL_MS);

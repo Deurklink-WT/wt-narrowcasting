@@ -330,7 +330,9 @@ class SpelerMeldingTests(TestCase):
     def _poll(self, meldingen):
         import json
 
-        return self.client.get("/api/player/bar/", {"meld": json.dumps(meldingen)})
+        r = self.client.get("/api/player/bar/", {"alleen": "melden", "meld": json.dumps(meldingen)})
+        self.assertEqual(r.json(), {"ok": True})
+        return r
 
     def test_meldingen_worden_bewaard_en_samengevoegd(self):
         from . import spelerlog

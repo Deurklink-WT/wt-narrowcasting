@@ -14,7 +14,6 @@ from django.views.decorators.cache import never_cache
 from urllib.parse import urlparse
 
 from . import ov, rss, tizenpkg, videodraai, yesplan
-from . import spelerlog
 from .models import ContentItem, Screen, Sjabloon, Slideshow
 
 _HERE = Path(__file__).resolve().parent
@@ -237,7 +236,13 @@ def api_playlist(request, key):
         last_ip=_client_ip(request),
         last_user_agent=request.META.get("HTTP_USER_AGENT", "")[:300],
     )
-    spelerlog.bewaar(screen.pk, spelerlog.uit_verzoek(request.GET.get("meld")))
+    if "meld" in request.GET:
+        # Het scherm meldt wat er misging (video hing, bestand laadde niet); zie spelerlog.py.
+        from . import spelerlog
+
+        spelerlog.bewaar(screen.pk, spelerlog.uit_verzoek(request.GET["meld"]))
+        if request.GET.get("alleen") == "melden":
+            return JsonResponse({"ok": True})
     items = items_for_screen(screen) if screen.is_active else []
     return JsonResponse(
         {
