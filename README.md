@@ -9,20 +9,20 @@ Geen licentiekosten: alles draait op onze eigen server, de schermen openen gewoo
 - **Content**: afbeeldingen (JPG/PNG), video (MP4), webpagina's, een huisstijl-sjabloon
   (wayfinding/mededeling met foto, kop en informatieregels) en het automatische dagoverzicht.
 - **Planning** per item: schermgroepen of losse schermen, van/tot datum, dagen van de week en dagelijks tijdvak.
-- **Dagoverzicht uit Yesplan**: wat speelt waar, zaal open, aanvang, einde pauze, einde.
-  Staat in **demo-modus** met voorbeelddata tot de Yesplan-sleutel is ingevuld.
+- **Dagoverzicht uit Yesplan**: wat speelt waar, zaal open, aanvang, pauze, einde (uit het Yesplan-tijdschema).
+  Zonder Yesplan-adres en sleutel blijft het overzicht leeg met de melding "Yesplan is nog niet ingesteld".
 - **Player per scherm** (`/<schermcode>`, bijv. `/artiesteningang`), staand en liggend. Speelt door als de server even weg is,
   ververst zichzelf elke minuut en meldt zich bij de server (online/offline zichtbaar in beheer).
 - **Op afstand verversen**: actie "Player opnieuw laden" bij Schermen.
-- **Rollen**: Techniek, Marketing, Horeca, Publieksservice. Horeca en Publieksservice zien en vullen alleen
-  de schermgroepen waar hun afdeling bij staat.
+- **Groepen en rechten**: standaard Techniek, Marketing en Horeca. Per groep vink je aan wat ze in het beheer
+  mogen en op welke schermgroepen ze inhoud mogen zetten (Beheer › Gebruikers en groepen › Groepen).
+  Alleen een superuser kan iemand superuser maken.
 - **Back-up** van database en bestanden met één commando.
 
 - **Automatisch aan/uit**: vink bij een scherm *automatisch aan/uit* aan. Staat er niets gepland, dan gaat het
   scherm uit (via MDC); drie minuten voor het volgende item gaat het weer aan.
 
-Nog niet in deze versie (staat op de lijst):
-meer sjablonen, Tizen-app (.wgt) voor als URL Launcher niet genoeg is.
+Nog niet in deze versie (staat op de lijst): meer sjablonen.
 
 ---
 
@@ -91,9 +91,8 @@ Tips voor bestanden:
 Dat is kort: het serveradres plus de schermcode, bijv. `http://10.0.1.210/artiesteningang`. Houd de schermcode kort, dan typ je hem
 makkelijk met de afstandsbediening. Het oude adres `/player/<schermcode>/` blijft ook werken.
 
-**Gebruikers**: Beheer → Gebruikers → *toevoegen*. Vink *Stafstatus* aan (anders kan iemand niet inloggen)
-en zet de persoon in één groep: Techniek, Marketing, Horeca of Publieksservice.
-Bij Schermgroepen stel je in welke afdeling content op die groep mag zetten.
+**Gebruikers**: Beheer → Gebruikers → *toevoegen*, en zet de persoon bij Groepen in een groep
+(Techniek, Marketing, Horeca of een eigen groep). Wie in een groep zit, kan vanzelf inloggen in het beheer.
 
 ---
 
@@ -109,8 +108,9 @@ Het scherm moet in hetzelfde netwerk zitten als de server.
    (Menu → Onscreen Display → Rotation). Lukt dat niet met URL Launcher, zet dan in beheer
    bij het scherm *beeld draaien* op 90°.
 
-De menunamen verschillen per model en firmware. Als het scherm geen gewone webpagina accepteert
-maar om een "web app" vraagt, maken we in een volgende stap het kleine Tizen-appje (.wgt) dat de player opent.
+De menunamen verschillen per model en firmware. Vraagt de URL Launcher om een "web app" in plaats van een
+gewone webpagina, vul dan `http://10.0.1.210/tizen/<schermcode>/` in: de server levert dan zelf een klein
+Tizen-appje (.wgt) dat de player opent.
 
 Tip: geef het scherm een vast IP-adres (in de router/DHCP) en noteer het in beheer bij het scherm.
 
@@ -120,7 +120,7 @@ Tip: geef het scherm een vast IP-adres (in de router/DHCP) en noteer het in behe
 
 1. Vraag een **API-sleutel** aan bij de Yesplan-beheerder (een gebruiker met alleen leesrechten is genoeg).
 2. Beheer → **Yesplan-instellingen**: vul het Yesplan-adres (bijv. `https://wilminktheater.yesplan.nl`)
-   en de sleutel in, zet **demo-modus uit** en sla op.
+   en de sleutel in en sla op.
 3. Klik op **Yesplan-velden zoeken**. Je ziet de ruwe Yesplan-data van vandaag. Zoek de velden voor
    *zaal open* en *einde pauze* (bij `customdata_first_event`, het `keyword`) en vul die sleutelwoorden in.
 4. Met *Alleen deze zalen* en *Overslaan* filter je opbouw, repetities en opties eruit.

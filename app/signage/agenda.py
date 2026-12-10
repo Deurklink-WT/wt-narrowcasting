@@ -23,13 +23,15 @@ from .models import ContentItem, Screen, YesplanZaal
 MAX_DAYS = 45
 
 
-
 KIND_COLORS = {
     ContentItem.KIND_IMAGE: "#e32219",
     ContentItem.KIND_VIDEO: "#be1c15",
     ContentItem.KIND_WEBPAGE: "#e8590c",
     ContentItem.KIND_TEMPLATE: "#f08a24",
     ContentItem.KIND_DAYOVERVIEW: "#8a8a8a",
+    ContentItem.KIND_RSS: "#6d6d6d",
+    ContentItem.KIND_OV: "#6d6d6d",
+    ContentItem.KIND_SLIDESHOW: "#7b2d8e",
 }
 
 
