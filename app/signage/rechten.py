@@ -10,7 +10,7 @@ from django.contrib.auth.models import Group, Permission, User
 from django.db.models import Count, Q
 from django.utils.html import format_html, format_html_join
 
-from .admin import NetteTitels
+from .admin import NetteTitels, Vinkjes
 from .models import ScreenGroup
 
 # Onderdelen van het beheer zoals ze in het menu staan, met de tabellen (modellen) die erbij horen.
@@ -104,11 +104,11 @@ class GroepForm(forms.ModelForm):
     )
     schermgroepen = forms.ModelMultipleChoiceField(
         label="Anders alleen op deze schermgroepen", required=False, queryset=ScreenGroup.objects.order_by("name"),
-        widget=forms.CheckboxSelectMultiple,
+        widget=Vinkjes(leeg="Nog geen schermgroepen."),
     )
     leden = forms.ModelMultipleChoiceField(
         label="Gebruikers in deze groep", required=False, queryset=User.objects.filter(is_active=True).order_by("username"),
-        widget=forms.CheckboxSelectMultiple,
+        widget=Vinkjes(leeg="Nog geen gebruikers."),
     )
 
     class Meta:

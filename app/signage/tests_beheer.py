@@ -268,3 +268,24 @@ class InstellingenTests(TestCase):
         item = ContentItem.objects.create(title="x", kind="dayoverview", time_from=time(18, 30))
         r = self.client.get(f"/beheer/signage/contentitem/{item.pk}/change/")
         self.assertContains(r, 'value="18:30"')
+
+
+class VoorbeeldTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser("baas", "b@x.nl", "pw")
+        self.client.force_login(self.admin)
+
+    def test_stand_uit_webadres_wordt_gecontroleerd(self):
+        item = ContentItem.objects.create(title="x", kind="dayoverview")
+        r = self.client.get(f"/voorbeeld/{item.pk}/?orientation=<script>")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotContains(r, "<script>alert")
+        self.assertEqual(r.context["config"]["screen"]["orientation"], "portrait")
+        r = self.client.get(f"/api/voorbeeld/{item.pk}/?orientation=landscape")
+        self.assertEqual(r.json()["screen"]["orientation"], "landscape")
+        self.assertEqual(r.json()["items"][0]["kind"], "dayoverview")
+
+    def test_voorbeeld_alleen_voor_beheer(self):
+        self.client.logout()
+        item = ContentItem.objects.create(title="x", kind="dayoverview")
+        self.assertEqual(self.client.get(f"/voorbeeld/{item.pk}/").status_code, 302)

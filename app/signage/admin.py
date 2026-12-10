@@ -40,6 +40,12 @@ def _netwerk_adressen():
 
 
 
+def voorbeeld_links(url):
+    """'staand · liggend': het voorbeeld in een nieuw tabblad, in beide standen."""
+    return format_html('<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
+                       '<a href="{0}?orientation=landscape" target="_blank">liggend</a>', url)
+
+
 def _aantal_link(n, pk, param):
     if not n:
         return "–"
@@ -796,12 +802,7 @@ class ContentItemAdmin(Strak):
 
     @admin.display(description="voorbeeld")
     def preview_links(self, obj):
-        url = reverse("preview", args=[obj.pk])
-        return format_html(
-            '<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
-            '<a href="{0}?orientation=landscape" target="_blank">liggend</a>',
-            url,
-        )
+        return voorbeeld_links(reverse("preview", args=[obj.pk]))
 
     # ---- rechten per afdeling ----
     def get_queryset(self, request):
@@ -1381,9 +1382,7 @@ class SjabloonAdmin(Strak):
 
     @admin.display(description="voorbeeld")
     def voorbeeld(self, obj):
-        url = reverse("sjabloon_preview", args=[obj.pk])
-        return format_html('<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
-                           '<a href="{0}?orientation=landscape" target="_blank">liggend</a>', url)
+        return voorbeeld_links(reverse("sjabloon_preview", args=[obj.pk]))
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(n_items=Count("items"))
@@ -1592,9 +1591,7 @@ class SlideshowAdmin(Strak):
     def voorbeeld(self, obj):
         if not obj or not obj.pk:
             return "Verschijnt na opslaan."
-        url = reverse("slideshow_preview", args=[obj.pk])
-        return format_html('<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
-                           '<a href="{0}?orientation=landscape" target="_blank">liggend</a>', url)
+        return voorbeeld_links(reverse("slideshow_preview", args=[obj.pk]))
 
 
 from . import rechten  # noqa: E402,F401  Groepen met het vinkjesscherm voor rechten
