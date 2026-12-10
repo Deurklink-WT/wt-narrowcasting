@@ -1,7 +1,6 @@
 import ipaddress
 import re
 import subprocess
-from pathlib import Path
 from urllib.parse import urlencode
 
 from django import forms
@@ -15,7 +14,6 @@ from django.utils import timezone
 from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
 
-from .media import IMAGE_EXT, VIDEO_EXT
 from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
 
 def _netwerk_adressen():
@@ -398,8 +396,7 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
                 if actie == "testbeeld-uit":
                     self.message_user(request, f"{screen.name}: testbeeld wordt weggehaald.", messages.SUCCESS)
                 elif screen.is_online:
-                    self.message_user(request, f"{screen.name}: testbeeld verschijnt binnen 20 seconden en blijft staan tot je op Testbeeld uit klikt (uiterlijk 12 uur).",
-                                      messages.SUCCESS)
+                    self.message_user(request, f"{screen.name}: testbeeld verschijnt binnen 20 seconden.", messages.SUCCESS)
                 else:
                     self.message_user(request, f"{screen.name}: testbeeld staat klaar, maar dit scherm is nu niet "
                                       "verbonden. Het verschijnt zodra het scherm de schermpagina opent.", messages.WARNING)
@@ -525,21 +522,13 @@ class ContentItemForm(forms.ModelForm):
             namen = ", ".join(sorted({d.slideshow.name for d in self.instance.als_dia.select_related("slideshow")}))
             self.add_error("kind", f"Dit onderdeel staat zelf als dia in slideshow {namen}, dus het kan geen slideshow worden. "
                                    "Maak bij Planning een nieuw item met soort Slideshow.")
-        upload = data.get("file")
         chosen = data.get("media")
-        ext = Path(upload.name).suffix.lower() if upload else ""
         if kind in (ContentItem.KIND_IMAGE, ContentItem.KIND_VIDEO, ContentItem.KIND_TEMPLATE):
             want = "video" if kind == ContentItem.KIND_VIDEO else "image"
-            if upload and chosen:
-                self.add_error("file", "Kies óf een bestand uit Media, óf upload een nieuw bestand, niet allebei.")
-            elif chosen and chosen.kind != want:
+            if chosen and chosen.kind != want:
                 self.add_error("media", "Kies een video." if want == "video" else "Kies een afbeelding.")
-            elif upload and want == "image" and ext not in IMAGE_EXT:
-                self.add_error("file", "Gebruik JPG, PNG, WebP of GIF.")
-            elif upload and want == "video" and ext not in VIDEO_EXT:
-                self.add_error("file", "Gebruik MP4 (H.264).")
-            elif kind != ContentItem.KIND_TEMPLATE and not (upload or chosen):
-                self.add_error("media", "Kies een bestand uit Media of upload een nieuw bestand.")
+            elif kind != ContentItem.KIND_TEMPLATE and not (chosen or self.instance.file):
+                self.add_error("media", "Kies een bestand uit Media (nieuwe bestanden upload je bij Media).")
         keuze = data.get("voorstelling") or ""
         show = getattr(self, "_shows", {}).get(keuze)
         if kind == ContentItem.KIND_TEMPLATE and show:
@@ -584,7 +573,7 @@ class ContentItemAdmin(Strak):
     actions = ["duplicate"]
     fieldsets = [
         (None, {"fields": ["title", "kind", "is_active", "preview_links"]}),
-        ("Inhoud", {"fields": ["slideshow", "sjabloon", "voorstelling", "media", "file", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
+        ("Inhoud", {"fields": ["slideshow", "sjabloon", "voorstelling", "media", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
         (
             "Teksten",
             {"fields": ["kicker", "heading", "subheading", "info_rows", "arrow"], "classes": ["collapse"]},
@@ -706,13 +695,6 @@ class ContentItemAdmin(Strak):
         else:
             obj.yesplan_day, obj.yesplan_event = None, ""
         super().save_model(request, obj, form, change)
-        # Een los geüpload bestand komt ook in de mediabibliotheek, zodat je het later opnieuw kunt kiezen.
-        if obj.file and not obj.media_id and "file" in form.changed_data:
-            mf = MediaFile(title=obj.title[:150], uploaded_by=request.user)
-            mf.file.name = obj.file.name
-            mf.save()
-            obj.media, obj.file = mf, ""
-            obj.save(update_fields=["media", "file"])
 
     @admin.action(description="Kopie maken", permissions=["add"])
     def duplicate(self, request, queryset):

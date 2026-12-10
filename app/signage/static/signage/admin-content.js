@@ -11,7 +11,6 @@
       sjabloon: kind === 'template',
       voorstelling: kind === 'template',
       media: kind === 'image' || kind === 'video' || kind === 'template',
-      file: false,  // uploaden gaat via Media (één plek voor alle bestanden)
       url: kind === 'webpage',
       rss_feed: kind === 'rss',
       rss_count: kind === 'rss' || kind === 'ov',

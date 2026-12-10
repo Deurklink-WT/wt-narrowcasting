@@ -516,22 +516,24 @@ class MediaEnSjabloonTests(TestCase):
         tkhd = b"tkhd" + bytes([0, 0, 0, 0]) + bytes(20) + bytes(8) + bytes(8) + bytes(36) + struct.pack(">II", 1080 << 16, 1920 << 16)
         self.assertEqual(media.video_size(io.BytesIO(b"\0" * 100 + tkhd)), (1080, 1920))
 
-    def test_upload_bij_inhoud_komt_in_media(self):
-        from django.core.files.uploadedfile import SimpleUploadedFile
+    def test_planning_kiest_bestand_uit_media(self):
+        from .models import MediaFile
+        from django.core.files.base import ContentFile
 
         group = ScreenGroup.objects.create(name="Foyer")
-        r = self.client.post("/beheer/signage/contentitem/add/", {
-            "title": "Poster", "kind": "image", "is_active": "on", "duration": 10, "orientation": "all",
-            "rss_count": 5, "order": 100, "weekdays": list("1234567"), "groups": [group.pk],
-            "file": SimpleUploadedFile("poster.png", _png(), "image/png"),
-        })
-        self.assertEqual(r.status_code, 302, r.content[:3000])
-        item = ContentItem.objects.get(title="Poster")
-        self.assertTrue(item.media_id)
-        self.assertFalse(item.file)
+        velden = {"title": "Poster", "kind": "image", "is_active": "on", "duration": 10, "orientation": "all",
+                  "rss_count": 5, "order": 100, "weekdays": list("1234567"), "groups": [group.pk]}
+        r = self.client.post("/beheer/signage/contentitem/add/", velden)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("media", r.context["adminform"].form.errors)
+        mf = MediaFile(title="poster")
+        mf.file.save("poster.png", ContentFile(_png()), save=False)
+        mf.save()
+        r = self.client.post("/beheer/signage/contentitem/add/", {**velden, "media": mf.pk})
+        self.assertEqual(r.status_code, 302)
         screen = Screen.objects.create(name="F1", group=group)
         data = self.client.get(f"/api/player/{screen.key}/").json()
-        self.assertIn(item.media.file.name, data["items"][0]["src"])
+        self.assertIn(mf.file.name, data["items"][0]["src"])
 
     def test_sjabloon(self):
         from .models import Sjabloon
