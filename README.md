@@ -120,6 +120,11 @@ Tizen-appje (.wgt) dat de player opent.
 
 Tip: geef het scherm een vast IP-adres (in de router/DHCP) en noteer het in beheer bij het scherm.
 
+**Haperingen zien**: het scherm meldt zelf wat er misgaat (een video die blijft hangen of niet wil starten, een
+bestand dat niet laadt, een tijd zonder verbinding, een herstart). Je ziet dat in beheer bij het scherm onder
+*Verbinding* (laatste twee weken), in de lijst Schermen (*N× gehaperd*) en op de startpagina. Het scherm speelt
+in al die gevallen gewoon door met het volgende onderdeel.
+
 ---
 
 ## Yesplan koppelen
@@ -186,4 +191,5 @@ docker compose exec -T web tar -C /data -xzf - < backups/media-JJJJMMDD-UUMM.tar
 - Instellingen via `.env` (zie `.env.example`); `install.sh` maakt die aan.
 - Tests: `docker compose exec web python manage.py test signage` (`tests.py` en `tests_beheer.py`).
 - Startpagina: `startpagina.py`; inlogrem (8 fouten = 15 minuten wachten): `inloggen.py`.
+- Meldingen van de schermen (parameter `meld` bij `/api/player/<code>/`, bewaard in de cache): `spelerlog.py`.
 - Lokaal zonder Docker: `pip install -r requirements.txt && cd app && python manage.py migrate && python manage.py seed_demo && DJANGO_DEBUG=1 python manage.py runserver` (gebruikt SQLite).

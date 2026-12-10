@@ -62,6 +62,23 @@
     xhr.send();
   }
 
+  /* ---------- meldingen naar het beheer ---------- */
+
+  // Wat er op het scherm misgaat, gaat mee met de volgende vraag om de afspeellijst
+  // (zichtbaar in het beheer bij het scherm). Maximaal 10 tegelijk, dubbele achter elkaar tellen we op.
+  var meldingen = [];
+  function meld(tekst, soort) {
+    tekst = String(tekst).substring(0, 150);
+    var laatste = meldingen[meldingen.length - 1];
+    if (laatste && laatste.m === tekst) { return; }
+    meldingen.push({ s: soort || 'fout', m: tekst });
+    if (meldingen.length > 10) { meldingen.shift(); }
+  }
+  function naam(item) { return item && item.title ? '\u2018' + item.title + '\u2019' : 'een item'; }
+  window.onerror = function (msg, bron, regel) {
+    meld('Scriptfout: ' + msg + (regel ? ' (regel ' + regel + ')' : ''));
+  };
+
   /* ---------- tijd ---------- */
 
   function setServerTime(iso, offsetOnly) {
@@ -155,12 +172,16 @@
 
   // Video die blijft hangen (netwerk weg, kapot stuk in het bestand): na 20 s zonder voortgang door.
   var VIDEO_HAPERT_MS = 20000;
-  function bewaakVideo(v, onEnded) {
+  function bewaakVideo(v, onEnded, item) {
     var laatsteTijd = -1, sinds = Date.now();
     var t = setInterval(function () {
       if (!v.isConnected || v.ended) { clearInterval(t); return; }
       if (v.currentTime !== laatsteTijd) { laatsteTijd = v.currentTime; sinds = Date.now(); return; }
-      if (Date.now() - sinds > VIDEO_HAPERT_MS) { clearInterval(t); onEnded(); }
+      if (Date.now() - sinds > VIDEO_HAPERT_MS) {
+        clearInterval(t);
+        meld('Video ' + naam(item) + ' bleef hangen en is overgeslagen');
+        onEnded();
+      }
     }, 2000);
   }
 
@@ -188,14 +209,22 @@
         p.catch(function () {
           setTimeout(function () {
             var p2 = v.play();
-            if (p2 && p2.catch) { p2.catch(function () { if (v.isConnected) { opnieuw(); } }); }
+            if (p2 && p2.catch) {
+              p2.catch(function () {
+                if (v.isConnected) { meld('Video ' + naam(item) + ' wilde niet starten (afspelen geweigerd)'); opnieuw(); }
+              });
+            }
           }, 1000);
         });
       }
-      bewaakVideo(v, opnieuw);
+      bewaakVideo(v, opnieuw, item);
       done(v);
     };
-    v.onerror = function () { clearTimeout(waakhond); if (!started) { started = true; done(null); } else { onEnded(); } };
+    v.onerror = function () {
+      clearTimeout(waakhond);
+      if (!started) { started = true; done(null); }
+      else { meld('Video ' + naam(item) + ' gaf een fout tijdens het afspelen'); onEnded(); }
+    };
     v.onended = function () { onEnded(); };
     // Vooraf gedraaid filmpje (scherm dat de player zelf draait): de draaiing van het podium
     // ongedaan maken, zodat Samsung's videolaag hem precies goed over het scherm legt.
@@ -690,7 +719,11 @@
     function done(node) {
       if (rendered) { return; }
       rendered = true;
-      if (!node) { finished = true; return schedule(3000); }  // kapot bestand: overslaan
+      if (!node) {  // kapot of onbereikbaar bestand: overslaan
+        finished = true;
+        meld(naam(item) + ' kon niet worden getoond (bestand laadt niet) en is overgeslagen');
+        return schedule(3000);
+      }
       if (item.overlay) { node = metOverlay(node, item.overlay); }
       // Hard: direct wisselen zonder overvloeien (instelling 'overgang' van de slideshow).
       show(node, sameItem(item, state.current) || item.transition === 'hard');
@@ -720,10 +753,13 @@
       else if (item.kind === 'ov') { renderOv(item, done); }
       else { schedule(3000); }
     } catch (e) {
+      meld('Fout bij ' + naam(item) + ': ' + (e && e.message ? e.message : e));
       schedule(5000);
     }
     // Als een bestand blijft hangen met laden: na 30 s door.
-    setTimeout(function () { if (!rendered) { rendered = true; advance(); } }, 30000);
+    setTimeout(function () {
+      if (!rendered) { rendered = true; meld(naam(item) + ' laadde niet binnen 30 seconden'); advance(); }
+    }, 30000);
   }
 
   /* ---------- verversen ---------- */
@@ -743,7 +779,11 @@
   }
 
   function markOnline(ok) {
-    if (ok) { state.lastOk = Date.now(); }
+    if (ok) {
+      var weg = state.lastOk ? Date.now() - state.lastOk : 0;
+      if (weg > 3 * POLL_MS) { meld('Had ' + Math.round(weg / 60000) + ' min geen verbinding met de server (speelde door uit het geheugen)'); }
+      state.lastOk = Date.now();
+    }
     offlineDot.className = (Date.now() - state.lastOk > OFFLINE_WARN_MS) ? 'show' : '';
   }
 
@@ -921,8 +961,13 @@
   }
 
   function refreshPlaylist(first) {
-    getJSON(cfg.api, function (data) {
+    var mee = meldingen.slice(0);
+    var url = cfg.api;
+    if (mee.length) { url += (url.indexOf('?') < 0 ? '?' : '&') + 'meld=' + encodeURIComponent(JSON.stringify(mee)); }
+    getJSON(url, function (data) {
       markOnline(true);
+      // Verstuurd: uit de wachtrij (wat er intussen bij kwam blijft staan).
+      meldingen.splice(0, Math.min(mee.length, meldingen.length));
       if (data.player_version && data.player_version !== cfg.player_version) { return window.location.reload(); }
       if (data.screen && cfg.screen.reload_token && data.screen.reload_token !== cfg.screen.reload_token) {
         return window.location.reload();
@@ -945,6 +990,7 @@
 
   layout();
   showIdentify(cfg.screen.identify);
+  meld('Speler gestart', 'info');
   refreshPlaylist(true);
   setInterval(refreshPlaylist, POLL_MS);
   setInterval(refreshOverview, OVERVIEW_POLL_MS);

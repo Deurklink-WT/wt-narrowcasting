@@ -360,14 +360,31 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
         delen = ["laatst gezien " + timezone.localtime(obj.last_seen).strftime("%d-%m-%Y %H:%M")]
         if obj.last_ip:
             delen.append(f"vanaf {obj.last_ip}")
-        return format_html('{} · {}<br><small class="wt-klein">{}</small>', self.status(obj), ", ".join(delen),
-                           obj.last_user_agent or "")
+        return format_html('{} · {}<br><small class="wt-klein">{}</small>{}', self.status(obj), ", ".join(delen),
+                           obj.last_user_agent or "", self._speler_meldingen(obj))
+
+    def _speler_meldingen(self, obj):
+        """Wat het scherm zelf meldde (video hing, bestand laadde niet, herstart), nieuwste eerst."""
+        from . import spelerlog
+
+        lijst = spelerlog.lees(obj.pk)[:12]
+        if not lijst:
+            return format_html('<p class="wt-spelerlog-leeg">Het scherm heeft de afgelopen twee weken niets gemeld.</p>')
+        regels = format_html_join(
+            "", '<li class="{}"><time>{}</time> {}{}</li>',
+            ((m["soort"], timezone.localtime(m["tijd"]).strftime("%d-%m %H:%M"), m["tekst"],
+              f" ({m['aantal']}×)" if m["aantal"] > 1 else "") for m in lijst))
+        return format_html('<div class="wt-spelerlog"><b>Gemeld door het scherm</b><ul>{}</ul></div>', regels)
 
     @admin.display(description="verbinding", ordering="last_seen")
     def verbinding(self, obj):
+        from . import spelerlog
+
         gezien = timezone.localtime(obj.last_seen).strftime("%d-%m %H:%M") if obj.last_seen else ""
-        return format_html('{}<br><small title="{}">{}</small> · <a href="{}" target="_blank">openen</a>',
-                           self.status(obj), obj.last_ip or "", gezien, reverse("player_kort", args=[obj.key]))
+        n = spelerlog.fouten_recent([obj.pk]).get(obj.pk)
+        hapert = format_html('<br><small class="wt-hapert-klein">{}× gehaperd (24 u)</small>', n) if n else ""
+        return format_html('{}<br><small title="{}">{}</small> · <a href="{}" target="_blank">openen</a>{}',
+                           self.status(obj), obj.last_ip or "", gezien, reverse("player_kort", args=[obj.key]), hapert)
 
     @admin.display(description="webadres (URL Launcher)")
     def player_url(self, obj):

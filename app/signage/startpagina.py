@@ -6,6 +6,7 @@ Yesplan-fout, inhoud die nergens staat), per scherm wat er nu op staat, en wat e
 from django.urls import reverse
 from django.utils import timezone
 
+from . import spelerlog
 from .models import ContentItem, Screen, YesplanSettings
 
 
@@ -81,6 +82,20 @@ def meldingen(user, schermen):
                     + (f" en nog {len(nooit) - 6}" if len(nooit) > 6 else "")
                     + ". Open het webadres van het scherm in de URL Launcher.", "link": "", "linktekst": ""})
 
+    # Wat de schermen zelf meldden (video bleef hangen, bestand laadde niet): alleen bij online schermen,
+    # want van offline schermen zie je hierboven al een melding.
+    haperend = spelerlog.fouten_recent([s.pk for s in schermen if s.is_online])
+    if haperend:
+        namen = [s for s in schermen if s.pk in haperend]
+        delen = ", ".join(f"{s.name} ({haperend[s.pk]}×)" for s in namen[:6])
+        meer = f" en nog {len(namen) - 6}" if len(namen) > 6 else ""
+        eerste = namen[0]
+        uit.append({"soort": "", "tekst": f"Gehaperd in de afgelopen 24 uur: {delen}{meer}. "
+                    "Bijvoorbeeld een video die bleef hangen of een bestand dat niet laadde.",
+                    "link": reverse("admin:signage_screen_change", args=[eerste.pk])
+                    if user.has_perm("signage.view_screen") else "",
+                    "linktekst": "Wat er gemeld is" if len(namen) == 1 else f"Bekijk {eerste.name}"})
+
     if user.has_perm("signage.view_yesplansettings"):
         cfg = YesplanSettings.load()
         if cfg.last_error:
@@ -109,6 +124,7 @@ def meldingen(user, schermen):
 def scherm_kaarten(schermen):
     nu = timezone.now()
     lopend = _lopende_items(nu) if schermen else []
+    haperingen = spelerlog.fouten_recent([s.pk for s in schermen])
     kaarten = []
     for s in schermen:
         if s.is_online:
@@ -123,6 +139,7 @@ def scherm_kaarten(schermen):
             "klasse": klasse,
             "gezien": _tijd(s.last_seen),
             "nu": _nu_op(s, lopend),
+            "haperingen": haperingen.get(s.pk, 0),
             "url": reverse("admin:signage_screen_change", args=[s.pk]),
             "player": reverse("player_kort", args=[s.key]),
         })

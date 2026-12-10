@@ -126,3 +126,14 @@ img.wt-thumb { width: 80px; height: 48px; object-fit: cover; border-radius: 4px;
   .wt-leeg { padding: 18px 14px; }
   .wt-upload-knop { flex-wrap: wrap; }
 }
+
+/* Meldingen die het scherm zelf stuurde */
+.wt-spelerlog { margin-top: 10px; font-size: 13px; }
+.wt-spelerlog ul { margin: 4px 0 0; padding: 0; max-width: 720px; }
+.wt-spelerlog li { list-style: none; padding: 3px 8px; margin: 0 0 2px; border-left: 3px solid #c62828; background: #fdf3f2; }
+.wt-spelerlog li.info { border-color: #bbb; background: #f6f6f6; color: #555; }
+.wt-spelerlog time { color: #777; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.wt-spelerlog-leeg { margin: 8px 0 0; color: #777; font-size: 13px; }
+.wt-scherm .wt-hapert { color: #a15c00; font-weight: 600; }
+.wt-scherm .wt-hapert a { color: inherit; }
+.wt-hapert-klein { color: #a15c00; font-weight: 600; }

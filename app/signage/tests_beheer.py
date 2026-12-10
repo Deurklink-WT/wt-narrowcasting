@@ -314,3 +314,58 @@ class OpslaanMeldingTests(TestCase):
     def test_waarschuwing_stand_past_niet(self):
         r = self.post(groups=[self.foyer.pk], orientation="landscape")
         self.assertContains(r, "komt nu op geen enkel actief scherm")
+
+
+class SpelerMeldingTests(TestCase):
+    """Het scherm meldt wat er misgaat; dat is zichtbaar in het beheer."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.admin = User.objects.create_superuser("baas", "b@x.nl", "pw")
+        self.scherm = Screen.objects.create(name="Bar", key="bar")
+        self.addCleanup(cache.clear)
+
+    def _poll(self, meldingen):
+        import json
+
+        return self.client.get("/api/player/bar/", {"meld": json.dumps(meldingen)})
+
+    def test_meldingen_worden_bewaard_en_samengevoegd(self):
+        from . import spelerlog
+
+        self.assertEqual(self._poll([{"s": "fout", "m": "Video ‘Promo’ bleef hangen"}]).status_code, 200)
+        self._poll([{"s": "fout", "m": "Video ‘Promo’ bleef hangen"}, {"s": "info", "m": "Speler gestart"}])
+        lijst = spelerlog.lees(self.scherm.pk)
+        self.assertEqual([m["tekst"] for m in lijst], ["Speler gestart", "Video ‘Promo’ bleef hangen"])
+        self.assertEqual(lijst[1]["aantal"], 2)
+        self.assertEqual(spelerlog.fouten_recent([self.scherm.pk]), {self.scherm.pk: 2})
+
+    def test_rommel_wordt_genegeerd(self):
+        from . import spelerlog
+
+        for waarde in ["{kapot", '"tekst"', "[1, 2]", "x" * 5000, '[{"s": "fout"}]']:
+            self.assertEqual(self.client.get("/api/player/bar/", {"meld": waarde}).status_code, 200)
+        self.assertEqual(spelerlog.lees(self.scherm.pk), [])
+        self._poll([{"s": "raar", "m": "a" * 200}] * 12)
+        lijst = spelerlog.lees(self.scherm.pk)
+        self.assertEqual(len(lijst), 1)  # dubbele samengevoegd
+        self.assertEqual(lijst[0]["soort"], "fout")
+        self.assertEqual(len(lijst[0]["tekst"]), spelerlog.MAX_LENGTE)
+        self.assertEqual(lijst[0]["aantal"], spelerlog.PER_KEER)
+
+    def test_zichtbaar_bij_scherm_en_op_startpagina(self):
+        self.client.force_login(self.admin)
+        self.client.get("/api/player/bar/")
+        r = self.client.get(f"/beheer/signage/screen/{self.scherm.pk}/change/")
+        self.assertContains(r, "niets gemeld")
+        self._poll([{"s": "fout", "m": "<b>Foyer</b> laadde niet"}])
+        r = self.client.get(f"/beheer/signage/screen/{self.scherm.pk}/change/")
+        self.assertContains(r, "Gemeld door het scherm")
+        self.assertContains(r, "&lt;b&gt;Foyer&lt;/b&gt; laadde niet")
+        r = self.client.get("/beheer/signage/screen/")
+        self.assertContains(r, "1× gehaperd (24 u)")
+        r = self.client.get("/beheer/")
+        self.assertContains(r, "1× gehaperd in de afgelopen 24 uur")
+        self.assertContains(r, "Gehaperd in de afgelopen 24 uur: Bar (1×)")
