@@ -58,3 +58,121 @@ class BeheerBasisTests(TestCase):
         Group.objects.create(name="Horeca")
         r = self.client.get("/beheer/auth/group/")
         self.assertContains(r, "<h1>Groepen</h1>", html=True)
+
+
+class StartpaginaTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser("baas", "b@x.nl", "pw")
+        self.client.force_login(self.admin)
+        self.foyer = ScreenGroup.objects.create(name="Foyer")
+
+    def test_snelknoppen_en_alles_in_orde(self):
+        from django.utils import timezone
+
+        Screen.objects.create(name="Bar", key="bar", group=self.foyer, last_seen=timezone.now())
+        r = self.client.get("/beheer/")
+        self.assertContains(r, "Nieuwe planning")
+        self.assertContains(r, "Bestanden uploaden")
+        self.assertContains(r, "Alles in orde")
+
+    def test_scherm_zonder_verbinding_en_wat_er_nu_op_staat(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        Screen.objects.create(name="Bar", key="bar", group=self.foyer, last_seen=timezone.now() - timedelta(hours=2))
+        item = ContentItem.objects.create(title="Kerstborrel", kind="dayoverview")
+        item.groups.add(self.foyer)
+        r = self.client.get("/beheer/")
+        self.assertContains(r, "Geen verbinding met Bar")
+        self.assertContains(r, "Kerstborrel")
+        self.assertNotContains(r, "Alles in orde")
+
+    def test_melding_planning_nergens_en_verlopen(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        ContentItem.objects.create(title="Los", kind="dayoverview")
+        oud = ContentItem.objects.create(title="Oud", kind="dayoverview", end=timezone.now() - timedelta(days=2))
+        oud.groups.add(self.foyer)
+        r = self.client.get("/beheer/")
+        self.assertContains(r, "1 planning staat aan, maar op geen enkel scherm")
+        self.assertContains(r, "?status=nergens")
+        self.assertContains(r, "1 planning is verlopen")
+
+    def test_yesplan_fout_op_startpagina(self):
+        from .models import YesplanSettings
+
+        cfg = YesplanSettings.load()
+        cfg.last_error = "Yesplan weigert de API-sleutel (401)."
+        cfg.save()
+        r = self.client.get("/beheer/")
+        self.assertContains(r, "Yesplan weigert de API-sleutel")
+
+    def test_horeca_ziet_alleen_eigen_schermen(self):
+        from django.core.management import call_command
+
+        call_command("setup_roles", verbosity=0)
+        horeca_groep = Group.objects.get(name="Horeca")
+        bar = ScreenGroup.objects.create(name="Bar")
+        bar.editor_groups.add(horeca_groep)
+        Screen.objects.create(name="Barscherm", key="barscherm", group=bar)
+        Screen.objects.create(name="Kassascherm", key="kassascherm", group=self.foyer)
+        u = User.objects.create_user("tap", password="pw", is_staff=True)
+        u.groups.add(horeca_groep)
+        self.client.force_login(u)
+        r = self.client.get("/beheer/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Barscherm")
+        self.assertContains(r, "Nieuwe planning")
+        self.assertNotContains(r, "Yesplan:")
+
+
+class LijstenTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser("baas", "b@x.nl", "pw")
+        self.client.force_login(self.admin)
+
+    def test_lege_lijst_geeft_uitleg_en_knop(self):
+        r = self.client.get("/beheer/signage/contentitem/")
+        self.assertContains(r, "Nog niets gepland")
+        self.assertContains(r, "Eerste planning maken")
+        r = self.client.get("/beheer/signage/mediafile/")
+        self.assertContains(r, "/beheer/signage/mediafile/uploaden/")
+
+    def test_niets_gevonden_bij_zoeken(self):
+        ContentItem.objects.create(title="Dagoverzicht", kind="dayoverview")
+        r = self.client.get("/beheer/signage/contentitem/?q=bestaatniet")
+        self.assertContains(r, "Niets gevonden")
+
+    def test_statusfilter(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        g = ScreenGroup.objects.create(name="Foyer")
+        nu = ContentItem.objects.create(title="Loopt", kind="dayoverview")
+        nu.groups.add(g)
+        straks = ContentItem.objects.create(title="Straks", kind="dayoverview", start=timezone.now() + timedelta(days=1))
+        straks.groups.add(g)
+        oud = ContentItem.objects.create(title="Oud", kind="dayoverview", end=timezone.now() - timedelta(days=1))
+        oud.groups.add(g)
+        ContentItem.objects.create(title="Nergens", kind="dayoverview")
+        ContentItem.objects.create(title="Uit", kind="dayoverview", is_active=False)
+
+        def titels(status):
+            r = self.client.get(f"/beheer/signage/contentitem/?status={status}")
+            return sorted(o.title for o in r.context["cl"].result_list)
+
+        self.assertEqual(titels("loopt"), ["Loopt", "Nergens"])
+        self.assertEqual(titels("gepland"), ["Straks"])
+        self.assertEqual(titels("verlopen"), ["Oud"])
+        self.assertEqual(titels("uit"), ["Uit"])
+        self.assertEqual(titels("nergens"), ["Nergens"])
+
+    def test_korte_soort_in_lijst(self):
+        ContentItem.objects.create(title="Nieuws", kind="ov")
+        r = self.client.get("/beheer/signage/contentitem/")
+        self.assertContains(r, "OV-info")
+        self.assertNotContains(r, "vertrektijden treinen (automatisch)")

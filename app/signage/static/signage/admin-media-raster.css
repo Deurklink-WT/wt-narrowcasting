@@ -22,10 +22,9 @@
 #changelist.wt-raster #result_list .field-title {
   display: block; flex-basis: 100%; box-sizing: border-box; padding-top: 8px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-#changelist.wt-raster #result_list .field-kind,
-#changelist.wt-raster #result_list .field-afmeting { display: inline-block; padding-bottom: 8px; color: #666; font-size: 12px; }
-#changelist.wt-raster #result_list .field-afmeting { padding-left: 0; }
-#changelist.wt-raster #result_list .field-afmeting::before { content: '· '; }
+#changelist.wt-raster #result_list .field-formaat { display: block; padding-bottom: 8px; color: #666; font-size: 12px; }
+#changelist.wt-raster #result_list .field-formaat br { display: none; }
+#changelist.wt-raster #result_list .field-formaat small::before { content: ' · '; }
 
 /* Mappenbalk boven de medialijst */
 .wt-mappen { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
@@ -35,5 +34,5 @@
 .wt-mappen a span { color: #888; font-weight: 400; margin-left: 4px; }
 .wt-mappen a.actief { background: #691e7c; border-color: #691e7c; color: #fff; }
 .wt-mappen a.actief span { color: #e9d9ef; }
-#changelist.wt-raster #result_list .field-map,
+#changelist.wt-raster #result_list .field-map_col,
 #changelist.wt-raster #result_list .field-cats { display: none; }

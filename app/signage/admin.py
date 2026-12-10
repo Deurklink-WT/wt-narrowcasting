@@ -93,9 +93,19 @@ class NetteTitels:
     """Paginatitels in gewone taal: 'Planning' in plaats van 'Selecteer planning om te wijzigen', en
     'Scherm wijzigen' met hoofdletter. Ook minder knoppen onderaan: 'Opslaan en nieuwe toevoegen' is weg."""
 
+    # Uitleg als de lijst nog helemaal leeg is: (titel, tekst, knoptekst). Leeg = de standaardlijst.
+    leeg = None
+
     def changelist_view(self, request, extra_context=None):
         titel = capfirst(self.model._meta.verbose_name_plural)
-        return super().changelist_view(request, {"title": titel, **(extra_context or {})})
+        extra = {"title": titel}
+        if self.leeg:
+            kop, tekst, knop = self.leeg
+            opts = self.model._meta
+            naam = getattr(self, "leeg_url", None) or f"admin:{opts.app_label}_{opts.model_name}_add"
+            url = reverse(naam) if self.has_add_permission(request) else ""
+            extra["wt_leeg"] = {"titel": kop, "tekst": tekst, "knop": knop, "url": url}
+        return super().changelist_view(request, {**extra, **(extra_context or {})})
 
     def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
         naam = capfirst(self.model._meta.verbose_name)
@@ -109,20 +119,24 @@ class NetteTitels:
         return super().changeform_view(request, object_id, form_url, extra)
 
 
+def _alleen_plusje(field):
+    """Naast een keuzelijst alleen het plusje laten staan (zie Strak)."""
+    if field is not None and isinstance(field.widget, RelatedFieldWidgetWrapper):
+        field.widget.can_change_related = False
+        field.widget.can_delete_related = False
+        field.widget.can_view_related = False
+        if isinstance(field.widget.widget, Vinkjes):
+            field.widget.can_add_related = False  # het plusje werkt alleen bij een keuzelijst
+    return field
+
+
 class Strak(NetteTitels, admin.ModelAdmin):
     """Basis voor alle beheerschermen: geen uitlegteksten onder de velden, korte hints in het veld zelf,
     vinkjes voor keuzes uit meerdere, en naast keuzelijsten alleen het plusje (geen potlood, kruis of oog:
     met het kruis kon je per ongeluk een mediabestand of schermgroep zelf verwijderen)."""
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
-        field = super().formfield_for_dbfield(db_field, request, **kwargs)
-        if field is not None and isinstance(field.widget, RelatedFieldWidgetWrapper):
-            field.widget.can_change_related = False
-            field.widget.can_delete_related = False
-            field.widget.can_view_related = False
-            if isinstance(field.widget.widget, Vinkjes):
-                field.widget.can_add_related = False  # het plusje werkt alleen bij een keuzelijst
-        return field
+        return _alleen_plusje(super().formfield_for_dbfield(db_field, request, **kwargs))
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         if "widget" not in kwargs and db_field.name not in self.filter_horizontal:
@@ -159,6 +173,7 @@ class ZaalKeuzeMixin:
 
 @admin.register(YesplanZaal)
 class YesplanZaalAdmin(Strak):
+    leeg = ("Nog geen zalen", "Haal de zalen op uit Yesplan met de knop rechtsboven. Vul eerst het Yesplan-adres en de API-sleutel in bij Yesplan-instellingen.", "")
     list_display = ["volgorde", "display_name", "code", "description", "is_active", "gebruikt_op"]
     list_display_links = ["code"]
     list_editable = ["volgorde", "display_name", "is_active"]
@@ -197,6 +212,7 @@ class YesplanZaalAdmin(Strak):
 
 @admin.register(ScreenGroup)
 class ScreenGroupAdmin(ZaalKeuzeMixin, Strak):
+    leeg = ("Nog geen schermgroepen", "Groepeer schermen per plek of functie, bijvoorbeeld Foyer, Horeca of Artiesteningang. Je plant dan op de groep in plaats van per scherm.", "Schermgroep maken")
     list_display = ["name", "description", "screen_count", "agenda"]
     search_fields = ["name"]
 
@@ -215,6 +231,7 @@ class ScreenGroupAdmin(ZaalKeuzeMixin, Strak):
 
 @admin.register(Screen)
 class ScreenAdmin(ZaalKeuzeMixin, Strak):
+    leeg = ("Nog geen schermen", "Voeg een scherm toe, of zoek de Samsung-schermen op het netwerk met de knop rechtsboven.", "Scherm toevoegen")
     list_display = ["name", "locatie", "stand", "agenda", "verbinding", "bediening"]
     list_filter = ["group", "location", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
@@ -636,14 +653,67 @@ class ContentItemForm(forms.ModelForm):
         return data
 
 
+KORTE_SOORT = {
+    ContentItem.KIND_SLIDESHOW: "Slideshow",
+    ContentItem.KIND_IMAGE: "Afbeelding",
+    ContentItem.KIND_VIDEO: "Video",
+    ContentItem.KIND_WEBPAGE: "Webpagina",
+    ContentItem.KIND_TEMPLATE: "Sjabloon",
+    ContentItem.KIND_DAYOVERVIEW: "Dagoverzicht",
+    ContentItem.KIND_RSS: "Nieuws (RSS)",
+    ContentItem.KIND_OV: "OV-info",
+}
+
+
+class SoortFilter(admin.SimpleListFilter):
+    title = "soort"
+    parameter_name = "kind"
+
+    def lookups(self, request, model_admin):
+        return [(k, KORTE_SOORT.get(k, label)) for k, label in ContentItem.KIND_CHOICES]
+
+    def queryset(self, request, queryset):
+        return queryset.filter(kind=self.value()) if self.value() else queryset
+
+
+class StatusFilter(admin.SimpleListFilter):
+    """Snel zien wat nu loopt, wat nog komt, wat verlopen is en wat nergens staat."""
+
+    title = "status"
+    parameter_name = "status"
+
+    def lookups(self, request, model_admin):
+        return [("loopt", "Loopt nu"), ("gepland", "Gepland (begint later)"), ("verlopen", "Verlopen"),
+                ("uit", "Uitgezet"), ("nergens", "Op geen enkel scherm")]
+
+    def queryset(self, request, queryset):
+        from django.db.models import Q
+
+        nu = timezone.now()
+        aan = queryset.filter(is_active=True)
+        v = self.value()
+        if v == "loopt":
+            return aan.filter(Q(start__isnull=True) | Q(start__lte=nu)).filter(Q(end__isnull=True) | Q(end__gte=nu))
+        if v == "gepland":
+            return aan.filter(start__gt=nu)
+        if v == "verlopen":
+            return aan.filter(end__lt=nu)
+        if v == "uit":
+            return queryset.filter(is_active=False)
+        if v == "nergens":
+            return aan.filter(groups=None, screens=None)
+        return queryset
+
+
 @admin.register(ContentItem)
 class ContentItemAdmin(Strak):
+    leeg = ("Nog niets gepland", "Met een planning zet je iets op een scherm: een foto, video, slideshow, sjabloon of het dagoverzicht uit Yesplan. Je kiest waar (schermgroep) en wanneer.", "Eerste planning maken")
     form = ContentItemForm
     autocomplete_fields = ["media"]
-    list_display = ["thumb", "title", "kind", "status_badge", "planning", "target", "order", "is_active"]
+    list_display = ["thumb", "title", "soort", "status_badge", "planning", "target", "order", "is_active"]
     list_display_links = ["thumb", "title"]
     list_editable = ["order", "is_active"]
-    list_filter = ["kind", "is_active", "groups"]
+    list_filter = [StatusFilter, SoortFilter, "groups"]
     search_fields = ["title", "heading"]
     readonly_fields = ["preview_links", "created_by", "created", "modified"]
     actions = ["duplicate"]
@@ -667,15 +737,23 @@ class ContentItemAdmin(Strak):
     def thumb(self, obj):
         src = obj.source_file()
         if src and obj.kind in (ContentItem.KIND_IMAGE, ContentItem.KIND_TEMPLATE):
-            return format_html('<img src="{}" style="height:48px;max-width:80px;object-fit:cover">', src.url)
-        icons = {"video": "🎬", "webpage": "🌐", "dayoverview": "📅", "template": "🟪", "rss": "📰", "ov": "🚆"}
-        return icons.get(obj.kind, "")
+            return format_html('<img src="{}" class="wt-thumb" loading="lazy" alt="">', src.url)
+        icons = {"video": "🎬", "webpage": "🌐", "dayoverview": "📅", "template": "🟪", "rss": "📰", "ov": "🚆",
+                 "slideshow": "🎞️", "image": "🖼️"}
+        return format_html('<span class="wt-thumb-ico">{}</span>', icons.get(obj.kind, ""))
+
+    @admin.display(description="soort", ordering="kind")
+    def soort(self, obj):
+        if obj.kind == ContentItem.KIND_SLIDESHOW and obj.slideshow_id:
+            return format_html('Slideshow<br><small class="wt-klein">{}</small>', obj.slideshow.name)
+        if obj.kind == ContentItem.KIND_TEMPLATE and obj.sjabloon_id:
+            return format_html('Sjabloon<br><small class="wt-klein">{}</small>', obj.sjabloon.name)
+        return KORTE_SOORT.get(obj.kind, obj.get_kind_display())
 
     @admin.display(description="status")
     def status_badge(self, obj):
-        colors = {"loopt": "#1a7f37", "gepland": "#b26a00", "verlopen": "#888", "uit": "#888"}
         s = obj.status_text()
-        return format_html('<b style="color:{}">{}</b>', colors[s], s)
+        return format_html('<span class="wt-label wt-label-{}">{}</span>', s, s)
 
     @admin.display(description="planning")
     def planning(self, obj):
@@ -697,7 +775,7 @@ class ContentItemAdmin(Strak):
     @admin.display(description="op")
     def target(self, obj):
         names = [g.name for g in obj.groups.all()] + [s.name for s in obj.screens.all()]
-        return ", ".join(names) or format_html('<span style="color:#c62828">nergens</span>')
+        return ", ".join(names) or format_html('<span class="wt-label wt-label-fout">nergens</span>')
 
     @admin.display(description="voorbeeld")
     def preview_links(self, obj):
@@ -710,7 +788,8 @@ class ContentItemAdmin(Strak):
 
     # ---- rechten per afdeling ----
     def get_queryset(self, request):
-        qs = super().get_queryset(request).select_related("media", "sjabloon__media").prefetch_related("groups", "screens")
+        qs = super().get_queryset(request).select_related("media", "sjabloon__media", "slideshow").prefetch_related(
+            "groups", "screens")
         if can_manage_all(request.user):
             return qs
         return qs.filter(groups__in=allowed_groups(request.user)).distinct()
@@ -979,8 +1058,10 @@ def _media_in_gebruik(m):
 
 @admin.register(MediaFile)
 class MediaFileAdmin(Strak):
+    leeg = ("Nog geen media", "Upload hier foto's (JPG, PNG) en video's (MP4). Daarna kun je ze inplannen of in een slideshow zetten.", "Bestanden uploaden")
+    leeg_url = "admin:signage_mediafile_upload"
     form = MediaFileForm
-    list_display = ["thumb", "title", "map", "cats", "kind", "afmeting", "stand_col", "grootte", "gebruikt", "created"]
+    list_display = ["thumb", "title", "map_col", "cats", "formaat", "grootte", "gebruikt"]
     list_display_links = ["thumb", "title"]
     list_filter = ["map", "categorieen", "kind", "created"]
     search_fields = ["title", "map__name", "categorieen__name"]
@@ -991,6 +1072,19 @@ class MediaFileAdmin(Strak):
     @admin.display(description="categorieën")
     def cats(self, obj):
         return ", ".join(c.name for c in obj.categorieen.all()) or "–"
+
+    @admin.display(description="map", ordering="map__name")
+    def map_col(self, obj):
+        return obj.map.name if obj.map_id else "–"
+
+    @admin.display(description="formaat", ordering="width")
+    def formaat(self, obj):
+        """'Video · 1920 × 1080 · liggend' op één plek in plaats van drie kolommen."""
+        soort = "Video" if obj.kind == "video" else "Afbeelding"
+        if not obj.width:
+            return soort
+        return format_html('{}<br><small class="wt-klein">{} × {} · {}</small>', soort, obj.width, obj.height,
+                           obj.stand)
 
     def changelist_view(self, request, extra_context=None):
         # Mappenbalk boven de lijst: klik op een map om alleen die bestanden te zien.
@@ -1099,10 +1193,6 @@ class MediaFileAdmin(Strak):
     @admin.display(description="afmeting")
     def afmeting(self, obj):
         return f"{obj.width} × {obj.height}" if obj.width else "–"
-
-    @admin.display(description="stand")
-    def stand_col(self, obj):
-        return obj.stand or "–"
 
     @admin.display(description="grootte", ordering="size")
     def grootte(self, obj):
@@ -1217,6 +1307,7 @@ class MediaCategorieAdmin(_MediaOrdeningAdmin):
 
 @admin.register(Sjabloon)
 class SjabloonAdmin(Strak):
+    leeg = ("Nog geen sjablonen", "Een sjabloon is een vaste opmaak in de huisstijl (bewegwijzering, promotie, mededeling, menukaart of uitgang). Collega's vullen alleen de teksten in.", "Eerste sjabloon maken")
     list_display = ["name", "layout", "color", "gebruikt", "voorbeeld", "is_active"]
     list_filter = ["layout", "is_active"]
     search_fields = ["name", "notes"]
@@ -1279,6 +1370,7 @@ class RSSFeedForm(forms.ModelForm):
 
 @admin.register(RSSFeed)
 class RSSFeedAdmin(Strak):
+    leeg = ("Nog geen RSS-feeds", "Voeg een nieuwsfeed toe, bijvoorbeeld https://feeds.nos.nl/nosnieuwsalgemeen. Daarna kun je bij Planning het nieuws op een scherm zetten.", "Feed toevoegen")
     form = RSSFeedForm
     list_display = ["name", "url_kort", "gebruikt", "is_active"]
     list_editable = ["is_active"]
@@ -1367,6 +1459,18 @@ def _app_list_met_agenda(request, app_label=None):
 
 admin.site.get_app_list = _app_list_met_agenda
 
+_standaard_index = admin.site.index
+
+
+def _index_met_overzicht(request, extra_context=None):
+    """Startpagina met snelknoppen, meldingen en wat er nu op elk scherm staat (zie startpagina.py)."""
+    from . import startpagina
+
+    return _standaard_index(request, {**startpagina.context(request), **(extra_context or {})})
+
+
+admin.site.index = _index_met_overzicht
+
 
 class DiaInline(admin.TabularInline):
     model = Dia
@@ -1375,6 +1479,12 @@ class DiaInline(admin.TabularInline):
     readonly_fields = ["dia_voorbeeld"]
     autocomplete_fields = ["media", "overlay"]
     classes = ["wt-dias"]
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        field = _alleen_plusje(super().formfield_for_dbfield(db_field, request, **kwargs))
+        if db_field.name == "inhoud" and field is not None and isinstance(field.widget, RelatedFieldWidgetWrapper):
+            field.widget.can_add_related = False  # content maak je bij Planning, niet vanuit een dia
+        return field
 
     @admin.display(description="")
     def dia_voorbeeld(self, obj):
@@ -1392,6 +1502,7 @@ class DiaInline(admin.TabularInline):
 
 @admin.register(Slideshow)
 class SlideshowAdmin(Strak):
+    leeg = ("Nog geen slideshows", "Een slideshow is een reeks foto's, video's of sjablonen die na elkaar afspelen. Tip: bij Media kun je meerdere bestanden in één keer uploaden en meteen in een nieuwe slideshow zetten.", "Eerste slideshow maken")
     list_display = ["name", "aantal", "ingepland", "voorbeeld"]
     search_fields = ["name"]
     fields = ["name", "standaard_duur", "overgang", "overlay", "notes", "voorbeeld"]

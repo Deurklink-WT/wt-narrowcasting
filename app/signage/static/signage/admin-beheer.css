@@ -76,3 +76,17 @@
 .wt-scherm p { margin: 2px 0; color: #555; font-size: 13px; }
 .wt-scherm .nu { color: #222; font-size: 14px; margin-top: 6px; }
 .wt-scherm .nu b { color: var(--wt-paars, #691e7c); }
+/* Startpagina breder dan Django's standaard 600 px, account rechts ernaast */
+.dashboard #content { width: auto; max-width: 1280px; }
+.dashboard #content-main { float: left; width: calc(100% - 290px); }
+.dashboard #content-related { float: right; width: 260px; margin-right: 0; }
+.dashboard .module table { width: 100%; }
+.dashboard #content-main > .module { max-width: 700px; }
+#content .wt-account h2 { background: var(--wt-paars, #691e7c); color: #fff; }
+@media (max-width: 1024px) {
+  .dashboard #content-main, .dashboard #content-related { float: none; width: auto; }
+}
+.wt-thumb-ico { display: inline-flex; width: 80px; height: 48px; align-items: center; justify-content: center;
+  font-size: 26px; background: #f6f2fb; border-radius: 4px; }
+img.wt-thumb { width: 80px; height: 48px; object-fit: cover; border-radius: 4px; display: block; background: #eee; }
+.wt-dias td.original p { display: none; }
