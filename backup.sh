@@ -3,6 +3,7 @@
 # Zet deze map op de NAS, of kopieer hem daarheen met bijv. rsync.
 set -euo pipefail
 cd "$(dirname "$0")"
+umask 077  # back-ups bevatten wachtwoord-hashes: alleen voor root leesbaar
 mkdir -p backups
 STAMP=$(date +%Y%m%d-%H%M)
 docker compose exec -T db pg_dump -U narrowcast -d narrowcast | gzip > "backups/db-$STAMP.sql.gz"
