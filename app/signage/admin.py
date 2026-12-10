@@ -434,7 +434,7 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
     def testbeeld_uit(self, request, queryset):
         self._bedien(request, list(queryset), "testbeeld-uit")
 
-    @admin.action(description="Scherm opnieuw laden (ververst binnen 1 minuut)")
+    @admin.action(description="Scherm opnieuw laden (ververst binnen 1 minuut)", permissions=["change"])
     def reload_players(self, request, queryset):
         for screen in queryset:
             screen.request_reload()
@@ -672,6 +672,16 @@ class ContentItemAdmin(Strak):
             form.base_fields["groups"].required = True
         return form
 
+    def save_related(self, request, form, formsets, change):
+        """Wie niet overal mag plaatsen, ziet alleen de eigen schermgroepen. Groepen van anderen die al aan
+        het item hingen, blijven daarom gewoon staan (anders zou opslaan ze stilletjes weghalen)."""
+        andere = []
+        if change and not can_manage_all(request.user):
+            andere = list(form.instance.groups.exclude(pk__in=allowed_groups(request.user)))
+        super().save_related(request, form, formsets, change)
+        if andere:
+            form.instance.groups.add(*andere)
+
     def get_changeform_initial_data(self, request):
         """Vanuit de agenda: start/eind als '2026-12-06 14:00' meegeven."""
         from django.utils.dateparse import parse_datetime
@@ -704,7 +714,7 @@ class ContentItemAdmin(Strak):
             obj.media, obj.file = mf, ""
             obj.save(update_fields=["media", "file"])
 
-    @admin.action(description="Kopie maken")
+    @admin.action(description="Kopie maken", permissions=["add"])
     def duplicate(self, request, queryset):
         for item in queryset:
             groups, screens = list(item.groups.all()), list(item.screens.all())
@@ -937,7 +947,7 @@ class MediaFileAdmin(Strak):
         }
         return super().changelist_view(request, {**extra, **(extra_context or {})})
 
-    @admin.action(description="Verplaatsen naar map")
+    @admin.action(description="Verplaatsen naar map", permissions=["change"])
     def naar_map(self, request, queryset):
         if "map_kiezen" in request.POST:
             naam = (request.POST.get("nieuwe_map") or "").strip()
@@ -947,7 +957,7 @@ class MediaFileAdmin(Strak):
             elif pk == "geen":
                 doel = None
             else:
-                doel = MediaMap.objects.filter(pk=pk).first()
+                doel = MediaMap.objects.filter(pk=pk).first() if pk and pk.isdigit() else None
                 if not doel:
                     self.message_user(request, "Kies een map of vul een nieuwe naam in.", messages.ERROR)
                     return None
@@ -963,7 +973,7 @@ class MediaFileAdmin(Strak):
             "action_checkbox_name": admin.helpers.ACTION_CHECKBOX_NAME,
         })
 
-    @admin.action(description="Categorie toevoegen")
+    @admin.action(description="Categorie toevoegen", permissions=["change"])
     def categorie_erbij(self, request, queryset):
         if "categorie_kiezen" in request.POST:
             naam = (request.POST.get("nieuwe_categorie") or "").strip()
@@ -1179,7 +1189,7 @@ class SjabloonAdmin(Strak):
             return
         super().delete_model(request, obj)
 
-    @admin.action(description="Kopie maken")
+    @admin.action(description="Kopie maken", permissions=["add"])
     def duplicate(self, request, queryset):
         for sj in queryset:
             sj.pk = None

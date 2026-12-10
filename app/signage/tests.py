@@ -1058,3 +1058,69 @@ class HelderheidUitlezenTests(TestCase):
         with mock.patch("signage.mdc.brightness", side_effect=mdc.MDCError("weg")):
             r = self.client.get(f"/beheer/signage/screen/{scherm.pk}/change/")
         self.assertIn("Kon de huidige stand niet uitlezen", r.context["adminform"].form.fields["brightness"].help_text)
+
+
+class RechtenAanscherpingTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import Permission
+
+        self.techniek = User.objects.create_user("tech", password="x", is_staff=True)
+        self.techniek.user_permissions.set(Permission.objects.filter(
+            content_type__app_label__in=["auth", "signage"]).exclude(codename="manage_all_content")
+            | Permission.objects.filter(codename="manage_all_content"))
+        self.baas = User.objects.create_superuser("baas", "", "x")
+
+    def test_geen_superuser_maken_zonder_superuser(self):
+        self.client.force_login(self.techniek)
+        r = self.client.get(f"/beheer/auth/user/{self.techniek.pk}/change/")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("is_superuser", r.context["adminform"].form.fields)
+        self.assertNotIn("user_permissions", r.context["adminform"].form.fields)
+        # Een superuser-account is voor hen onzichtbaar
+        r = self.client.get(f"/beheer/auth/user/{self.baas.pk}/change/")
+        self.assertNotEqual(r.status_code, 200)
+
+    def test_superuser_ziet_alles(self):
+        self.client.force_login(self.baas)
+        r = self.client.get(f"/beheer/auth/user/{self.techniek.pk}/change/")
+        self.assertIn("is_superuser", r.context["adminform"].form.fields)
+
+    def test_alleen_zien_mag_geen_acties(self):
+        from django.contrib.auth.models import Permission
+
+        kijker = User.objects.create_user("kijk", password="x", is_staff=True)
+        kijker.user_permissions.set(Permission.objects.filter(codename__in=["view_screen", "view_contentitem"]))
+        self.client.force_login(kijker)
+        r = self.client.get("/beheer/signage/screen/")
+        self.assertNotIn("reload_players", r.content.decode())
+        r = self.client.get("/beheer/signage/contentitem/")
+        self.assertNotIn('value="duplicate"', r.content.decode())
+
+    def test_yesplan_velden_alleen_met_recht(self):
+        kijker = User.objects.create_user("kijk2", password="x", is_staff=True)
+        self.client.force_login(kijker)
+        self.assertEqual(self.client.get("/beheer-hulp/yesplan-velden/").status_code, 403)
+
+    def test_groepen_van_anderen_blijven_staan(self):
+        horeca_afd = Group.objects.create(name="Horeca")
+        from django.contrib.auth.models import Permission
+
+        horeca_afd.permissions.set(Permission.objects.filter(codename__in=["view_contentitem", "change_contentitem"]))
+        bar = ScreenGroup.objects.create(name="Bar")
+        bar.editor_groups.add(horeca_afd)
+        foyer = ScreenGroup.objects.create(name="Foyer")
+        item = ContentItem.objects.create(title="Menu", kind="webpage", url="https://example.org")
+        item.groups.set([bar, foyer])
+        u = User.objects.create_user("bar", password="x", is_staff=True)
+        u.groups.add(horeca_afd)
+        self.client.force_login(u)
+        url = f"/beheer/signage/contentitem/{item.pk}/change/"
+        form = self.client.get(url).context["adminform"].form
+        data = {k: v for k, v in form.initial.items() if isinstance(v, (str, int)) and k != "file"}
+        data.update({"title": "Menu 2", "groups": [bar.pk], "weekdays": list("1234567"), "kind": "webpage",
+                     "url": "https://example.org"})
+        r = self.client.post(url, data)
+        self.assertEqual(r.status_code, 302, r.context["adminform"].form.errors if r.context else "")
+        item.refresh_from_db()
+        self.assertEqual(item.title, "Menu 2")
+        self.assertEqual(set(item.groups.all()), {bar, foyer})
