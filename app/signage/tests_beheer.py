@@ -369,3 +369,33 @@ class SpelerMeldingTests(TestCase):
         r = self.client.get("/beheer/")
         self.assertContains(r, "1× gehaperd in de afgelopen 24 uur")
         self.assertContains(r, "Gehaperd in de afgelopen 24 uur: Bar (1×)")
+
+
+class SlideshowEnMediaLijstTests(TestCase):
+    def setUp(self):
+        from .models import Dia, MediaFile, Slideshow
+
+        self.client.force_login(User.objects.create_superuser("baas", "b@x.nl", "pw"))
+        self.show = Slideshow.objects.create(name="Kerst", standaard_duur=8)
+        self.foto = MediaFile.objects.create(title="poster", file="media/p.jpg", kind="image", width=1, height=1, size=1)
+        self.film = MediaFile.objects.create(title="film", file="media/f.mp4", kind="video", width=1, height=1, size=1)
+        self.los = MediaFile.objects.create(title="vergeten", file="media/v.jpg", kind="image", width=1, height=1, size=1)
+        Dia.objects.create(slideshow=self.show, media=self.foto, volgorde=1)
+        Dia.objects.create(slideshow=self.show, media=self.foto, volgorde=2, duur=60)
+        Dia.objects.create(slideshow=self.show, media=self.film, volgorde=3)
+        Slideshow.objects.create(name="Nog leeg")
+
+    def test_slideshowlijst_toont_duur_en_plaatje(self):
+        r = self.client.get("/beheer/signage/slideshow/")
+        self.assertContains(r, "3 dia&#x27;s")
+        self.assertContains(r, "1:08 min + 1 video")
+        self.assertContains(r, "/media/media/p.jpg")
+        self.assertContains(r, ">leeg<")
+
+    def test_media_filter_nergens_gebruikt(self):
+        r = self.client.get("/beheer/signage/mediafile/?gebruik=nee")
+        self.assertContains(r, "vergeten")
+        self.assertNotContains(r, ">poster<")
+        r = self.client.get("/beheer/signage/mediafile/?gebruik=ja")
+        self.assertNotContains(r, "vergeten")
+        self.assertContains(r, "film")

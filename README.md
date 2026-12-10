@@ -80,8 +80,10 @@ nergens staat of verlopen is), per scherm wat er nu op staat, en wat het laatst 
    Kies hier een slideshow, of één los onderdeel: dagoverzicht, sjabloon, webpagina, RSS, OV-info, afbeelding of video.
 3. **Slideshows**: een reeks dia's die na elkaar afspelen. Een dia is een bestand uit Media of een onderdeel uit
    Planning (bijv. het dagoverzicht). Volgorde: slepen aan ☰. Bekijken via *voorbeeld*, inplannen via *nog nergens: inplannen*.
+   De lijst laat per slideshow het aantal dia's en de speelduur zien.
 4. **Media**: alle afbeeldingen en video's. *Meerdere bestanden uploaden* kan ze meteen in een slideshow zetten;
-   bestaande bestanden aanvinken → actie *Toevoegen aan een slideshow*.
+   bestaande bestanden aanvinken → actie *Toevoegen aan een slideshow*. Filter rechts *Gebruik → Nergens gebruikt*
+   laat zien wat je kunt opruimen.
 5. **Sjablonen**: de huisstijl-opmaak voor bewegwijzering, mededelingen, menukaarten enz.
 
 Na opslaan staat het binnen een minuut op het scherm. Bovenaan verschijnt op welke schermen het komt, of een

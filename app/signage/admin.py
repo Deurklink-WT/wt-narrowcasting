@@ -1153,6 +1153,25 @@ def _media_in_gebruik(m):
             or m.overlay_dias.exists() or m.overlay_slideshows.exists())
 
 
+class GebruikFilter(admin.SimpleListFilter):
+    """Om op te ruimen: welke bestanden nergens (meer) in staan."""
+    title = "gebruik"
+    parameter_name = "gebruik"
+
+    def lookups(self, request, model_admin):
+        return [("ja", "In gebruik"), ("nee", "Nergens gebruikt")]
+
+    def queryset(self, request, queryset):
+        from django.db.models import Q
+
+        leeg = Q(items=None, sjablonen=None, dias=None, overlay_dias=None, overlay_slideshows=None)
+        if self.value() == "nee":
+            return queryset.filter(leeg)
+        if self.value() == "ja":
+            return queryset.exclude(leeg)
+        return queryset
+
+
 @admin.register(MediaFile)
 class MediaFileAdmin(Strak):
     leeg = ("Nog geen media", "Upload hier foto's (JPG, PNG) en video's (MP4). Daarna kun je ze inplannen of in een slideshow zetten.", "Bestanden uploaden")
@@ -1160,7 +1179,7 @@ class MediaFileAdmin(Strak):
     form = MediaFileForm
     list_display = ["thumb", "title", "map_col", "cats", "formaat", "grootte", "gebruikt"]
     list_display_links = ["thumb", "title"]
-    list_filter = ["map", "categorieen", "kind", "created"]
+    list_filter = [GebruikFilter, "map", "categorieen", "kind", "created"]
     search_fields = ["title", "map__name", "categorieen__name"]
     readonly_fields = ["preview", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
     list_per_page = 50
@@ -1602,7 +1621,8 @@ class DiaInline(admin.TabularInline):
 @admin.register(Slideshow)
 class SlideshowAdmin(Strak):
     leeg = ("Nog geen slideshows", "Een slideshow is een reeks foto's, video's of sjablonen die na elkaar afspelen. Tip: bij Media kun je meerdere bestanden in één keer uploaden en meteen in een nieuwe slideshow zetten.", "Eerste slideshow maken")
-    list_display = ["name", "aantal", "ingepland", "voorbeeld"]
+    list_display = ["thumb", "name", "aantal", "ingepland", "voorbeeld"]
+    list_display_links = ["thumb", "name"]
     search_fields = ["name"]
     fields = ["name", "standaard_duur", "overgang", "overlay", "notes", "voorbeeld"]
     autocomplete_fields = ["overlay"]
@@ -1613,11 +1633,36 @@ class SlideshowAdmin(Strak):
         js = ["signage/admin-dias.js"]
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related("dias", "items__groups", "items__screens")
+        return super().get_queryset(request).prefetch_related(
+            "dias__media", "dias__inhoud", "items__groups", "items__screens")
 
-    @admin.display(description="dia's")
+    @admin.display(description="")
+    def thumb(self, obj):
+        for d in obj.dias.all():
+            if d.media and d.media.kind == "image":
+                return format_html('<img src="{}" class="wt-thumb" loading="lazy" alt="">', d.media.file.url)
+        return format_html('<span class="wt-thumb-ico">🎞️</span>')
+
+    @admin.display(description="dia's en speelduur")
     def aantal(self, obj):
-        return obj.dias.count()
+        dias = list(obj.dias.all())
+        if not dias:
+            return format_html('<span class="wt-label wt-label-fout">leeg</span>')
+        seconden, videos = 0, 0
+        for d in dias:
+            if d.duur:
+                seconden += d.duur
+            elif d.inhoud_id:
+                seconden += d.inhoud.duration or obj.standaard_duur
+            elif d.media and d.media.kind == "video":
+                videos += 1  # speelt tot het eind; lengte weten we niet
+            else:
+                seconden += obj.standaard_duur
+        tekst = "1 dia" if len(dias) == 1 else f"{len(dias)} dia's"
+        duur = f"{seconden // 60}:{seconden % 60:02d} min" if seconden >= 60 else f"{seconden} s"
+        if videos:
+            duur = (f"{duur} + " if seconden else "") + ("1 video" if videos == 1 else f"{videos} video's")
+        return format_html('{}<br><small class="wt-klein">{}</small>', tekst, duur)
 
     @admin.display(description="ingepland op")
     def ingepland(self, obj):
