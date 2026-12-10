@@ -535,7 +535,7 @@ class ContentItemForm(forms.ModelForm):
             elif chosen and chosen.kind != want:
                 self.add_error("media", "Kies een video." if want == "video" else "Kies een afbeelding.")
             elif upload and want == "image" and ext not in IMAGE_EXT:
-                self.add_error("file", "Gebruik JPG of PNG.")
+                self.add_error("file", "Gebruik JPG, PNG, WebP of GIF.")
             elif upload and want == "video" and ext not in VIDEO_EXT:
                 self.add_error("file", "Gebruik MP4 (H.264).")
             elif kind != ContentItem.KIND_TEMPLATE and not (upload or chosen):
@@ -823,7 +823,7 @@ class MediaFileForm(forms.ModelForm):
 
         f = self.cleaned_data["file"]
         if f and not media.kind_for(f.name):
-            raise forms.ValidationError("Alleen afbeeldingen (JPG, PNG) en video's (MP4).")
+            raise forms.ValidationError("Alleen afbeeldingen (JPG, PNG, WebP, GIF) en video's (MP4).")
         return f
 
 
@@ -833,7 +833,7 @@ class MeerdereBestanden(forms.ClearableFileInput):
 
 class MeerdereBestandenField(forms.FileField):
     def __init__(self, *args, **kwargs):
-        kwargs.setdefault("widget", MeerdereBestanden(attrs={"accept": "image/jpeg,image/png,image/webp,video/mp4"}))
+        kwargs.setdefault("widget", MeerdereBestanden(attrs={"accept": "image/jpeg,image/png,image/webp,image/gif,video/mp4"}))
         super().__init__(*args, **kwargs)
 
     def clean(self, data, initial=None):
@@ -910,7 +910,7 @@ class UploadForm(AanSlideshowVelden):
         files = self.cleaned_data["bestanden"]
         fout = [f.name for f in files if not media.kind_for(f.name)]
         if fout:
-            raise forms.ValidationError("Deze bestanden kunnen niet: " + ", ".join(fout) + ". Alleen JPG, PNG en MP4.")
+            raise forms.ValidationError("Deze bestanden kunnen niet: " + ", ".join(fout) + ". Alleen JPG, PNG, WebP, GIF en MP4.")
         return files
 
 
@@ -1053,7 +1053,8 @@ class MediaFileAdmin(Strak):
         return media.human_size(obj.size) if obj.size else "–"
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("map").prefetch_related("categorieen").annotate(
+        return super().get_queryset(request).select_related("map").prefetch_related(
+            "categorieen", "dias__slideshow", "overlay_dias__slideshow", "overlay_slideshows").annotate(
             n_items=Count("items", distinct=True), n_sj=Count("sjablonen", distinct=True))
 
     @admin.display(description="gebruikt in")
@@ -1067,6 +1068,10 @@ class MediaFileAdmin(Strak):
             parts.append(str(_aantal_link(n, obj.pk, "media")))
         if n_sj:
             parts.append(f"{n_sj} sjabloon" if n_sj == 1 else f"{n_sj} sjablonen")
+        shows = sorted({d.slideshow.name for d in obj.dias.all()} | {d.slideshow.name for d in obj.overlay_dias.all()}
+                       | {s.name for s in obj.overlay_slideshows.all()})
+        if shows:
+            parts.append(str(format_html("slideshow {}", ", ".join(shows))))
         return mark_safe(", ".join(parts)) if parts else "–"
 
     def save_model(self, request, obj, form, change):

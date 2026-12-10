@@ -1124,3 +1124,27 @@ class RechtenAanscherpingTests(TestCase):
         item.refresh_from_db()
         self.assertEqual(item.title, "Menu 2")
         self.assertEqual(set(item.groups.all()), {bar, foyer})
+
+
+class MediaOpruimenTests(MediaEnSjabloonTests):
+    def test_verwijderen_haalt_bestand_van_schijf(self):
+        import os
+
+        from django.core.files.base import ContentFile
+
+        from .models import Dia, MediaFile, Slideshow
+
+        mf = MediaFile(title="weg")
+        mf.file.save("weg.png", ContentFile(_png()), save=False)
+        mf.save()
+        pad = mf.file.path
+        self.assertTrue(os.path.exists(pad))
+        # In gebruik in een slideshow: dat staat in de lijst
+        show = Slideshow.objects.create(name="Kerst")
+        dia = Dia.objects.create(slideshow=show, media=mf)
+        r = self.client.get("/beheer/signage/mediafile/")
+        self.assertIn("slideshow Kerst", r.content.decode())
+        dia.delete()
+        with self.captureOnCommitCallbacks(execute=True):
+            mf.delete()
+        self.assertFalse(os.path.exists(pad))
