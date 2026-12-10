@@ -93,6 +93,13 @@ AUTH_PASSWORD_VALIDATORS = [
 # Beheerformulieren mogen in een venster binnen de eigen site (de agenda) openen.
 X_FRAME_OPTIONS = "SAMEORIGIN"
 
+# Cookies niet leesbaar voor scripts op de pagina; de beheer-scripts halen het CSRF-token uit het formulier.
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = True
+# Wie 8 uur niets doet in het beheer, moet opnieuw inloggen (gedeelde pc's bij de kassa of horeca).
+SESSION_COOKIE_AGE = 8 * 3600
+SESSION_SAVE_EVERY_REQUEST = True
+
 LANGUAGE_CODE = "nl"
 # Eigen aanvullingen op de Nederlandse vertaling van Django (bijv. knoppen in de keuzelijsten).
 LOCALE_PATHS = [BASE_DIR / "locale"]

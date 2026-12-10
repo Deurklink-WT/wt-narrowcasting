@@ -516,22 +516,24 @@ class MediaEnSjabloonTests(TestCase):
         tkhd = b"tkhd" + bytes([0, 0, 0, 0]) + bytes(20) + bytes(8) + bytes(8) + bytes(36) + struct.pack(">II", 1080 << 16, 1920 << 16)
         self.assertEqual(media.video_size(io.BytesIO(b"\0" * 100 + tkhd)), (1080, 1920))
 
-    def test_upload_bij_inhoud_komt_in_media(self):
-        from django.core.files.uploadedfile import SimpleUploadedFile
+    def test_planning_kiest_bestand_uit_media(self):
+        from .models import MediaFile
+        from django.core.files.base import ContentFile
 
         group = ScreenGroup.objects.create(name="Foyer")
-        r = self.client.post("/beheer/signage/contentitem/add/", {
-            "title": "Poster", "kind": "image", "is_active": "on", "duration": 10, "orientation": "all",
-            "rss_count": 5, "order": 100, "weekdays": list("1234567"), "groups": [group.pk],
-            "file": SimpleUploadedFile("poster.png", _png(), "image/png"),
-        })
-        self.assertEqual(r.status_code, 302, r.content[:3000])
-        item = ContentItem.objects.get(title="Poster")
-        self.assertTrue(item.media_id)
-        self.assertFalse(item.file)
+        velden = {"title": "Poster", "kind": "image", "is_active": "on", "duration": 10, "orientation": "all",
+                  "rss_count": 5, "order": 100, "weekdays": list("1234567"), "groups": [group.pk]}
+        r = self.client.post("/beheer/signage/contentitem/add/", velden)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("media", r.context["adminform"].form.errors)
+        mf = MediaFile(title="poster")
+        mf.file.save("poster.png", ContentFile(_png()), save=False)
+        mf.save()
+        r = self.client.post("/beheer/signage/contentitem/add/", {**velden, "media": mf.pk})
+        self.assertEqual(r.status_code, 302)
         screen = Screen.objects.create(name="F1", group=group)
         data = self.client.get(f"/api/player/{screen.key}/").json()
-        self.assertIn(item.media.file.name, data["items"][0]["src"])
+        self.assertIn(mf.file.name, data["items"][0]["src"])
 
     def test_sjabloon(self):
         from .models import Sjabloon
@@ -1022,3 +1024,129 @@ class TijdschemaTijdenTests(TestCase):
 
         self.assertEqual(pauze({"pause_start_text": "21:00", "pause_end_text": "21:25"}), "21:00 – 21:25")
         self.assertEqual(pauze({"pause_end_text": "21:25"}), "tot 21:25")
+
+
+class YesplanSleutelLektNietTests(TestCase):
+    def test_sleutel_niet_in_foutmelding(self):
+        import requests
+
+        cfg = YesplanSettings.load()
+        cfg.base_url, cfg.api_key = "https://theater.yesplan.nl", "supergeheim123"
+        cfg.save()
+        from django.core.cache import cache
+
+        cache.clear()
+        fout = requests.ConnectionError(
+            "HTTPSConnectionPool: Max retries exceeded with url: /api/events/date:01-01-2027?api_key=supergeheim123")
+        with mock.patch("signage.yesplan.requests.get", side_effect=fout):
+            data = yesplan.day_overview(force=True)
+        self.assertNotIn("supergeheim123", data["error"])
+        self.assertNotIn("supergeheim123", YesplanSettings.load().last_error)
+        resp = self.client.get("/api/dagoverzicht/")
+        self.assertNotIn("supergeheim123", resp.content.decode())
+
+
+class HelderheidUitlezenTests(TestCase):
+    def test_live_stand_staat_bij_het_veld(self):
+        from signage import mdc
+
+        scherm = Screen.objects.create(name="Test", key="t", ip_address="192.0.2.5")
+        self.client.force_login(User.objects.create_superuser("h", "", "h"))
+        with mock.patch("signage.mdc.brightness", return_value=42):
+            r = self.client.get(f"/beheer/signage/screen/{scherm.pk}/change/")
+        form = r.context["adminform"].form
+        self.assertEqual(form.initial["brightness"], 42)
+        self.assertIn("stand van het scherm op dit moment", form.fields["brightness"].help_text)
+        with mock.patch("signage.mdc.brightness", side_effect=mdc.MDCError("weg")):
+            r = self.client.get(f"/beheer/signage/screen/{scherm.pk}/change/")
+        self.assertIn("Kon de huidige stand niet uitlezen", r.context["adminform"].form.fields["brightness"].help_text)
+
+
+class RechtenAanscherpingTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import Permission
+
+        self.techniek = User.objects.create_user("tech", password="x", is_staff=True)
+        self.techniek.user_permissions.set(Permission.objects.filter(
+            content_type__app_label__in=["auth", "signage"]).exclude(codename="manage_all_content")
+            | Permission.objects.filter(codename="manage_all_content"))
+        self.baas = User.objects.create_superuser("baas", "", "x")
+
+    def test_geen_superuser_maken_zonder_superuser(self):
+        self.client.force_login(self.techniek)
+        r = self.client.get(f"/beheer/auth/user/{self.techniek.pk}/change/")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("is_superuser", r.context["adminform"].form.fields)
+        self.assertNotIn("user_permissions", r.context["adminform"].form.fields)
+        # Een superuser-account is voor hen onzichtbaar
+        r = self.client.get(f"/beheer/auth/user/{self.baas.pk}/change/")
+        self.assertNotEqual(r.status_code, 200)
+
+    def test_superuser_ziet_alles(self):
+        self.client.force_login(self.baas)
+        r = self.client.get(f"/beheer/auth/user/{self.techniek.pk}/change/")
+        self.assertIn("is_superuser", r.context["adminform"].form.fields)
+
+    def test_alleen_zien_mag_geen_acties(self):
+        from django.contrib.auth.models import Permission
+
+        kijker = User.objects.create_user("kijk", password="x", is_staff=True)
+        kijker.user_permissions.set(Permission.objects.filter(codename__in=["view_screen", "view_contentitem"]))
+        self.client.force_login(kijker)
+        r = self.client.get("/beheer/signage/screen/")
+        self.assertNotIn("reload_players", r.content.decode())
+        r = self.client.get("/beheer/signage/contentitem/")
+        self.assertNotIn('value="duplicate"', r.content.decode())
+
+    def test_yesplan_velden_alleen_met_recht(self):
+        kijker = User.objects.create_user("kijk2", password="x", is_staff=True)
+        self.client.force_login(kijker)
+        self.assertEqual(self.client.get("/beheer-hulp/yesplan-velden/").status_code, 403)
+
+    def test_groepen_van_anderen_blijven_staan(self):
+        horeca_afd = Group.objects.create(name="Horeca")
+        from django.contrib.auth.models import Permission
+
+        horeca_afd.permissions.set(Permission.objects.filter(codename__in=["view_contentitem", "change_contentitem"]))
+        bar = ScreenGroup.objects.create(name="Bar")
+        bar.editor_groups.add(horeca_afd)
+        foyer = ScreenGroup.objects.create(name="Foyer")
+        item = ContentItem.objects.create(title="Menu", kind="webpage", url="https://example.org")
+        item.groups.set([bar, foyer])
+        u = User.objects.create_user("bar", password="x", is_staff=True)
+        u.groups.add(horeca_afd)
+        self.client.force_login(u)
+        url = f"/beheer/signage/contentitem/{item.pk}/change/"
+        form = self.client.get(url).context["adminform"].form
+        data = {k: v for k, v in form.initial.items() if isinstance(v, (str, int)) and k != "file"}
+        data.update({"title": "Menu 2", "groups": [bar.pk], "weekdays": list("1234567"), "kind": "webpage",
+                     "url": "https://example.org"})
+        r = self.client.post(url, data)
+        self.assertEqual(r.status_code, 302, r.context["adminform"].form.errors if r.context else "")
+        item.refresh_from_db()
+        self.assertEqual(item.title, "Menu 2")
+        self.assertEqual(set(item.groups.all()), {bar, foyer})
+
+
+class MediaOpruimenTests(MediaEnSjabloonTests):
+    def test_verwijderen_haalt_bestand_van_schijf(self):
+        import os
+
+        from django.core.files.base import ContentFile
+
+        from .models import Dia, MediaFile, Slideshow
+
+        mf = MediaFile(title="weg")
+        mf.file.save("weg.png", ContentFile(_png()), save=False)
+        mf.save()
+        pad = mf.file.path
+        self.assertTrue(os.path.exists(pad))
+        # In gebruik in een slideshow: dat staat in de lijst
+        show = Slideshow.objects.create(name="Kerst")
+        dia = Dia.objects.create(slideshow=show, media=mf)
+        r = self.client.get("/beheer/signage/mediafile/")
+        self.assertIn("slideshow Kerst", r.content.decode())
+        dia.delete()
+        with self.captureOnCommitCallbacks(execute=True):
+            mf.delete()
+        self.assertFalse(os.path.exists(pad))

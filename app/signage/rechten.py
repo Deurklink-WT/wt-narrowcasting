@@ -5,7 +5,7 @@ Onder de motorkap zijn dit gewone Django-groepen met Django-rechten; dit scherm 
 from django import forms
 from django.apps import apps
 from django.contrib import admin
-from django.contrib.auth import admin as auth_admin  # registreert eerst Group, zodat we die hier kunnen vervangen
+from django.contrib.auth import admin as auth_admin  # registreert eerst Group en User, zodat we die hier kunnen vervangen
 from django.contrib.auth.models import Group, Permission, User
 from django.db.models import Count, Q
 from django.utils.html import format_html, format_html_join
@@ -190,3 +190,26 @@ class GroepAdmin(admin.ModelAdmin):
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
         form.save_rechten(form.instance)
+
+
+# ---- Gebruikers: alleen een superuser mag superusers maken of losse rechten uitdelen ----
+admin.site.unregister(User)
+
+
+@admin.register(User)
+class GebruikerAdmin(auth_admin.UserAdmin):
+    """Zoals het standaardscherm, maar wie zelf geen superuser is (bijv. Techniek) kan zichzelf of een ander
+    geen superuser maken, geen losse rechten geven en geen superuser-account wijzigen. Rechten gaan via de groepen."""
+
+    ALLEEN_SUPERUSER = ("is_superuser", "user_permissions")
+
+    def get_fieldsets(self, request, obj=None):
+        fieldsets = super().get_fieldsets(request, obj)
+        if request.user.is_superuser:
+            return fieldsets
+        return [(naam, {**opts, "fields": [f for f in opts["fields"] if f not in self.ALLEEN_SUPERUSER]})
+                for naam, opts in fieldsets]
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return qs if request.user.is_superuser else qs.filter(is_superuser=False)

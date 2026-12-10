@@ -6,6 +6,7 @@ eenvoudige lijst die de player toont. Gaat er iets mis, dan blijft de laatst
 gelukte lijst staan, zodat het scherm nooit leeg wordt door een storing.
 """
 import logging
+import re
 from datetime import datetime, time, timedelta
 
 import requests
@@ -69,13 +70,21 @@ def _status_name(event):
     return str(status or "").lower()
 
 
+def _zonder_sleutel(text, api_key):
+    """De API-sleutel uit een foutmelding halen: die komt anders op het scherm en in het beheer terecht."""
+    text = str(text)
+    if api_key:
+        text = text.replace(api_key, "***")
+    return re.sub(r"(api_key=)[^&\s'\")]+", r"\1***", text)
+
+
 def _get(url, params, api_key):
     params = dict(params or {})
     params["api_key"] = api_key
     try:
         resp = requests.get(url, params=params, timeout=TIMEOUT, headers={"Accept": "application/json"})
     except requests.RequestException as exc:
-        raise YesplanError(f"Yesplan niet bereikbaar: {exc}") from exc
+        raise YesplanError(f"Yesplan niet bereikbaar: {_zonder_sleutel(exc, api_key)}") from exc
     if resp.status_code == 401:
         raise YesplanError("Yesplan weigert de API-sleutel (401).")
     if resp.status_code == 403:
@@ -88,32 +97,35 @@ def _get(url, params, api_key):
         raise YesplanError("Yesplan stuurde geen geldige JSON terug.") from exc
 
 
+def _base(cfg):
+    base = cfg.base_url.rstrip("/")
+    return base[:-4] if base.endswith("/api") else base
+
+
+def _get_all(cfg, url):
+    """Een lijst uit Yesplan, inclusief volgende pagina's (maximaal 20)."""
+    out, pages = [], 0
+    while url and pages < 20:
+        data = _get(url, {}, cfg.api_key)
+        if isinstance(data, list):
+            out.extend(data)
+            break
+        out.extend(data.get("data", []))
+        url = (data.get("pagination") or {}).get("next")
+        pages += 1
+    return out
+
+
 def fetch_raw_events(cfg, day):
     """Alle events op een dag, inclusief volgende pagina's."""
-    base = cfg.base_url.rstrip("/")
-    if base.endswith("/api"):
-        base = base[:-4]
-    url = f"{base}/api/events/date:{day.strftime('%d-%m-%Y')}"
-    events, params, pages = [], {}, 0
-    while url and pages < 20:
-        data = _get(url, params, cfg.api_key)
-        if isinstance(data, list):
-            events.extend(data)
-            break
-        events.extend(data.get("data", []))
-        url = (data.get("pagination") or {}).get("next")
-        params, pages = {}, pages + 1
-    return events
+    return _get_all(cfg, f"{_base(cfg)}/api/events/date:{day.strftime('%d-%m-%Y')}")
 
 
 def fetch_customdata(cfg, event_id, keywords):
     if not keywords:
         return {}
-    base = cfg.base_url.rstrip("/")
-    if base.endswith("/api"):
-        base = base[:-4]
     data = _get(
-        f"{base}/api/event/{event_id}/customdata",
+        f"{_base(cfg)}/api/event/{event_id}/customdata",
         {"keywords": ",".join(keywords), "valuesonly": ""},
         cfg.api_key,
     )
@@ -211,25 +223,12 @@ def _schedules(cfg, ids):
         return dict(pool.map(een, ids))
 
 
-def _base(cfg):
-    base = cfg.base_url.rstrip("/")
-    return base[:-4] if base.endswith("/api") else base
-
-
 def sync_zalen(cfg=None):
     """Haalt alle locaties uit Yesplan op en zet ze in de lijst met zalen. Geeft (nieuw, totaal) terug."""
     cfg = cfg or YesplanSettings.load()
     if not (cfg.base_url and cfg.api_key):
         raise YesplanError("Vul eerst het Yesplan-adres en de API-sleutel in bij Yesplan-instellingen.")
-    url, locations, pages = f"{_base(cfg)}/api/locations", [], 0
-    while url and pages < 20:
-        data = _get(url, {}, cfg.api_key)
-        if isinstance(data, list):
-            locations.extend(data)
-            break
-        locations.extend(data.get("data", []))
-        url = (data.get("pagination") or {}).get("next")
-        pages += 1
+    locations = _get_all(cfg, f"{_base(cfg)}/api/locations")
     new = 0
     for loc in locations:
         if loc.get("id"):
@@ -376,27 +375,31 @@ def day_overview(force=False):
         return data
 
 
+def _dag(cfg, day):
+    """Voorstellingen van één dag, per dag gecachet. Gooit YesplanError bij een storing."""
+    key = f"yesplan-agenda-{day.isoformat()}"
+    day_events = cache.get(key)
+    if day_events is None:
+        day_events = build_from_yesplan(cfg, day)
+        cache.set(key, day_events, timeout=max(300, cfg.cache_minutes * 60))
+    return day_events
+
+
 def events_for_range(first_day, last_day):
     """Voorstellingen per dag voor de agenda in het beheer. Geeft (events, fouten) terug.
 
     Elke dag wordt apart gecachet, zodat bladeren door weken Yesplan niet overbelast.
     """
-    from datetime import timedelta
-
     cfg = YesplanSettings.load()
     if not (cfg.base_url and cfg.api_key):
         return [], ["Yesplan is nog niet ingesteld (adres en API-sleutel bij Yesplan-instellingen)."]
     events, errors, day = [], [], first_day
     while day <= last_day:
-        key = f"yesplan-agenda-{day.isoformat()}"
-        day_events = cache.get(key)
-        if day_events is None:
-            try:
-                day_events = build_from_yesplan(cfg, day)
-                cache.set(key, day_events, timeout=max(300, cfg.cache_minutes * 60))
-            except YesplanError as exc:
-                errors.append(f"{day:%d-%m}: {exc}")
-                day_events = []
+        try:
+            day_events = _dag(cfg, day)
+        except YesplanError as exc:
+            errors.append(f"{day:%d-%m}: {exc}")
+            day_events = []
         for e in day_events:
             events.append({**e, "day": day.isoformat()})
         day += timedelta(days=1)
@@ -406,22 +409,16 @@ def events_for_range(first_day, last_day):
 def upcoming(days=14):
     """Voorstellingen van vandaag en de komende dagen, voor de keuzelijst bij Inhoud.
     Stopt bij de eerste fout, zodat een storing bij Yesplan het formulier niet traag maakt."""
-    from datetime import timedelta
-
     cfg = YesplanSettings.load()
     if not (cfg.base_url and cfg.api_key):
         return []
     out, day = [], timezone.localdate()
     for _ in range(days):
-        key = f"yesplan-agenda-{day.isoformat()}"
-        day_events = cache.get(key)
-        if day_events is None:
-            try:
-                day_events = build_from_yesplan(cfg, day)
-                cache.set(key, day_events, timeout=max(300, cfg.cache_minutes * 60))
-            except YesplanError as exc:
-                log.warning("Yesplan-keuzelijst: %s", exc)
-                break
+        try:
+            day_events = _dag(cfg, day)
+        except YesplanError as exc:
+            log.warning("Yesplan-keuzelijst: %s", exc)
+            break
         out += [{**e, "day": day.isoformat()} for e in day_events if e.get("id")]
         day += timedelta(days=1)
     return out
@@ -451,8 +448,6 @@ def in_zalen(events, zalen):
 
 def sort_by_zaal(events, zalen=None):
     """Op de volgorde van de zalen (instelbaar bij Yesplan-zalen), daarbinnen op aanvangstijd."""
-    from .models import YesplanZaal
-
     zalen = list(YesplanZaal.objects.all()) if zalen is None else zalen
     by_id = {z.yesplan_id: z.volgorde for z in zalen}
     by_name = {n.lower(): z.volgorde for z in zalen for n in (z.display_name, z.code) if n}
@@ -483,6 +478,5 @@ def explore(day=None):
     events = fetch_raw_events(cfg, day)
     sample_custom = None
     if events and events[0].get("id"):
-        base = cfg.base_url.rstrip("/").removesuffix("/api")
-        sample_custom = _get(f"{base}/api/event/{events[0]['id']}/customdata", {}, cfg.api_key)
+        sample_custom = _get(f"{_base(cfg)}/api/event/{events[0]['id']}/customdata", {}, cfg.api_key)
     return {"events": events, "customdata_first_event": sample_custom}

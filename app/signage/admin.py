@@ -1,7 +1,6 @@
 import ipaddress
 import re
 import subprocess
-from pathlib import Path
 from urllib.parse import urlencode
 
 from django import forms
@@ -15,7 +14,6 @@ from django.utils import timezone
 from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
 
-from .media import IMAGE_EXT, VIDEO_EXT
 from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
 
 def _netwerk_adressen():
@@ -208,6 +206,7 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
         return obj
 
     def get_form(self, request, obj=None, **kwargs):
+        self.request = request  # voor de kolommen en het webadres
         form = super().get_form(request, obj, **kwargs)
         status = getattr(obj, "_helderheid_status", None)
         if status and "brightness" in form.base_fields:
@@ -271,10 +270,6 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
                                         ((u,) for u in urls))
         url = self.request.build_absolute_uri(pad)
         return format_html('<a href="{0}" target="_blank"><code>{0}</code></a>', url)
-
-    def get_form(self, request, obj=None, **kwargs):
-        self.request = request
-        return super().get_form(request, obj, **kwargs)
 
     # ---- bediening op afstand (Samsung MDC) ----
     BEDIENING = [("aan", "Aan"), ("uit", "Uit"), ("herstart", "Herstart"), ("verversen", "Ververs"),
@@ -401,8 +396,7 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
                 if actie == "testbeeld-uit":
                     self.message_user(request, f"{screen.name}: testbeeld wordt weggehaald.", messages.SUCCESS)
                 elif screen.is_online:
-                    self.message_user(request, f"{screen.name}: testbeeld verschijnt binnen 20 seconden en blijft staan tot je op Testbeeld uit klikt (uiterlijk 12 uur).",
-                                      messages.SUCCESS)
+                    self.message_user(request, f"{screen.name}: testbeeld verschijnt binnen 20 seconden.", messages.SUCCESS)
                 else:
                     self.message_user(request, f"{screen.name}: testbeeld staat klaar, maar dit scherm is nu niet "
                                       "verbonden. Het verschijnt zodra het scherm de schermpagina opent.", messages.WARNING)
@@ -437,7 +431,7 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
     def testbeeld_uit(self, request, queryset):
         self._bedien(request, list(queryset), "testbeeld-uit")
 
-    @admin.action(description="Scherm opnieuw laden (ververst binnen 1 minuut)")
+    @admin.action(description="Scherm opnieuw laden (ververst binnen 1 minuut)", permissions=["change"])
     def reload_players(self, request, queryset):
         for screen in queryset:
             screen.request_reload()
@@ -528,21 +522,13 @@ class ContentItemForm(forms.ModelForm):
             namen = ", ".join(sorted({d.slideshow.name for d in self.instance.als_dia.select_related("slideshow")}))
             self.add_error("kind", f"Dit onderdeel staat zelf als dia in slideshow {namen}, dus het kan geen slideshow worden. "
                                    "Maak bij Planning een nieuw item met soort Slideshow.")
-        upload = data.get("file")
         chosen = data.get("media")
-        ext = Path(upload.name).suffix.lower() if upload else ""
         if kind in (ContentItem.KIND_IMAGE, ContentItem.KIND_VIDEO, ContentItem.KIND_TEMPLATE):
             want = "video" if kind == ContentItem.KIND_VIDEO else "image"
-            if upload and chosen:
-                self.add_error("file", "Kies óf een bestand uit Media, óf upload een nieuw bestand, niet allebei.")
-            elif chosen and chosen.kind != want:
+            if chosen and chosen.kind != want:
                 self.add_error("media", "Kies een video." if want == "video" else "Kies een afbeelding.")
-            elif upload and want == "image" and ext not in IMAGE_EXT:
-                self.add_error("file", "Gebruik JPG of PNG.")
-            elif upload and want == "video" and ext not in VIDEO_EXT:
-                self.add_error("file", "Gebruik MP4 (H.264).")
-            elif kind != ContentItem.KIND_TEMPLATE and not (upload or chosen):
-                self.add_error("media", "Kies een bestand uit Media of upload een nieuw bestand.")
+            elif kind != ContentItem.KIND_TEMPLATE and not (chosen or self.instance.file):
+                self.add_error("media", "Kies een bestand uit Media (nieuwe bestanden upload je bij Media).")
         keuze = data.get("voorstelling") or ""
         show = getattr(self, "_shows", {}).get(keuze)
         if kind == ContentItem.KIND_TEMPLATE and show:
@@ -587,7 +573,7 @@ class ContentItemAdmin(Strak):
     actions = ["duplicate"]
     fieldsets = [
         (None, {"fields": ["title", "kind", "is_active", "preview_links"]}),
-        ("Inhoud", {"fields": ["slideshow", "sjabloon", "voorstelling", "media", "file", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
+        ("Inhoud", {"fields": ["slideshow", "sjabloon", "voorstelling", "media", "url", "rss_feed", "rss_count", "duration", "orientation"]}),
         (
             "Teksten",
             {"fields": ["kicker", "heading", "subheading", "info_rows", "arrow"], "classes": ["collapse"]},
@@ -599,10 +585,6 @@ class ContentItemAdmin(Strak):
 
     class Media:
         js = ["signage/admin-content.js", "signage/admin-voorbeeld.js"]
-
-    def get_queryset(self, request):
-        qs = super().get_queryset(request).select_related("media", "sjabloon__media")
-        return qs.prefetch_related("groups", "screens")
 
     # ---- kolommen ----
     @admin.display(description="")
@@ -652,7 +634,7 @@ class ContentItemAdmin(Strak):
 
     # ---- rechten per afdeling ----
     def get_queryset(self, request):
-        qs = super().get_queryset(request).prefetch_related("groups", "screens")
+        qs = super().get_queryset(request).select_related("media", "sjabloon__media").prefetch_related("groups", "screens")
         if can_manage_all(request.user):
             return qs
         return qs.filter(groups__in=allowed_groups(request.user)).distinct()
@@ -679,6 +661,16 @@ class ContentItemAdmin(Strak):
             form.base_fields["groups"].required = True
         return form
 
+    def save_related(self, request, form, formsets, change):
+        """Wie niet overal mag plaatsen, ziet alleen de eigen schermgroepen. Groepen van anderen die al aan
+        het item hingen, blijven daarom gewoon staan (anders zou opslaan ze stilletjes weghalen)."""
+        andere = []
+        if change and not can_manage_all(request.user):
+            andere = list(form.instance.groups.exclude(pk__in=allowed_groups(request.user)))
+        super().save_related(request, form, formsets, change)
+        if andere:
+            form.instance.groups.add(*andere)
+
     def get_changeform_initial_data(self, request):
         """Vanuit de agenda: start/eind als '2026-12-06 14:00' meegeven."""
         from django.utils.dateparse import parse_datetime
@@ -703,15 +695,8 @@ class ContentItemAdmin(Strak):
         else:
             obj.yesplan_day, obj.yesplan_event = None, ""
         super().save_model(request, obj, form, change)
-        # Een los geüpload bestand komt ook in de mediabibliotheek, zodat je het later opnieuw kunt kiezen.
-        if obj.file and not obj.media_id and "file" in form.changed_data:
-            mf = MediaFile(title=obj.title[:150], uploaded_by=request.user)
-            mf.file.name = obj.file.name
-            mf.save()
-            obj.media, obj.file = mf, ""
-            obj.save(update_fields=["media", "file"])
 
-    @admin.action(description="Kopie maken")
+    @admin.action(description="Kopie maken", permissions=["add"])
     def duplicate(self, request, queryset):
         for item in queryset:
             groups, screens = list(item.groups.all()), list(item.screens.all())
@@ -820,7 +805,7 @@ class MediaFileForm(forms.ModelForm):
 
         f = self.cleaned_data["file"]
         if f and not media.kind_for(f.name):
-            raise forms.ValidationError("Alleen afbeeldingen (JPG, PNG) en video's (MP4).")
+            raise forms.ValidationError("Alleen afbeeldingen (JPG, PNG, WebP, GIF) en video's (MP4).")
         return f
 
 
@@ -830,7 +815,7 @@ class MeerdereBestanden(forms.ClearableFileInput):
 
 class MeerdereBestandenField(forms.FileField):
     def __init__(self, *args, **kwargs):
-        kwargs.setdefault("widget", MeerdereBestanden(attrs={"accept": "image/jpeg,image/png,image/webp,video/mp4"}))
+        kwargs.setdefault("widget", MeerdereBestanden(attrs={"accept": "image/jpeg,image/png,image/webp,image/gif,video/mp4"}))
         super().__init__(*args, **kwargs)
 
     def clean(self, data, initial=None):
@@ -907,7 +892,7 @@ class UploadForm(AanSlideshowVelden):
         files = self.cleaned_data["bestanden"]
         fout = [f.name for f in files if not media.kind_for(f.name)]
         if fout:
-            raise forms.ValidationError("Deze bestanden kunnen niet: " + ", ".join(fout) + ". Alleen JPG, PNG en MP4.")
+            raise forms.ValidationError("Deze bestanden kunnen niet: " + ", ".join(fout) + ". Alleen JPG, PNG, WebP, GIF en MP4.")
         return files
 
 
@@ -944,7 +929,7 @@ class MediaFileAdmin(Strak):
         }
         return super().changelist_view(request, {**extra, **(extra_context or {})})
 
-    @admin.action(description="Verplaatsen naar map")
+    @admin.action(description="Verplaatsen naar map", permissions=["change"])
     def naar_map(self, request, queryset):
         if "map_kiezen" in request.POST:
             naam = (request.POST.get("nieuwe_map") or "").strip()
@@ -954,7 +939,7 @@ class MediaFileAdmin(Strak):
             elif pk == "geen":
                 doel = None
             else:
-                doel = MediaMap.objects.filter(pk=pk).first()
+                doel = MediaMap.objects.filter(pk=pk).first() if pk and pk.isdigit() else None
                 if not doel:
                     self.message_user(request, "Kies een map of vul een nieuwe naam in.", messages.ERROR)
                     return None
@@ -970,7 +955,7 @@ class MediaFileAdmin(Strak):
             "action_checkbox_name": admin.helpers.ACTION_CHECKBOX_NAME,
         })
 
-    @admin.action(description="Categorie toevoegen")
+    @admin.action(description="Categorie toevoegen", permissions=["change"])
     def categorie_erbij(self, request, queryset):
         if "categorie_kiezen" in request.POST:
             naam = (request.POST.get("nieuwe_categorie") or "").strip()
@@ -1050,7 +1035,8 @@ class MediaFileAdmin(Strak):
         return media.human_size(obj.size) if obj.size else "–"
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("map").prefetch_related("categorieen").annotate(
+        return super().get_queryset(request).select_related("map").prefetch_related(
+            "categorieen", "dias__slideshow", "overlay_dias__slideshow", "overlay_slideshows").annotate(
             n_items=Count("items", distinct=True), n_sj=Count("sjablonen", distinct=True))
 
     @admin.display(description="gebruikt in")
@@ -1064,6 +1050,10 @@ class MediaFileAdmin(Strak):
             parts.append(str(_aantal_link(n, obj.pk, "media")))
         if n_sj:
             parts.append(f"{n_sj} sjabloon" if n_sj == 1 else f"{n_sj} sjablonen")
+        shows = sorted({d.slideshow.name for d in obj.dias.all()} | {d.slideshow.name for d in obj.overlay_dias.all()}
+                       | {s.name for s in obj.overlay_slideshows.all()})
+        if shows:
+            parts.append(str(format_html("slideshow {}", ", ".join(shows))))
         return mark_safe(", ".join(parts)) if parts else "–"
 
     def save_model(self, request, obj, form, change):
@@ -1186,7 +1176,7 @@ class SjabloonAdmin(Strak):
             return
         super().delete_model(request, obj)
 
-    @admin.action(description="Kopie maken")
+    @admin.action(description="Kopie maken", permissions=["add"])
     def duplicate(self, request, queryset):
         for sj in queryset:
             sj.pk = None

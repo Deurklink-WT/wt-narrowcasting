@@ -2,7 +2,6 @@
 Samsung-schermen willen video's in stukjes ophalen (HTTP 206); de standaard Django-server kan dat niet,
 waardoor video's op het scherm niet afspelen. Op de echte server doet nginx dit."""
 import mimetypes
-import os
 import re
 from pathlib import Path
 

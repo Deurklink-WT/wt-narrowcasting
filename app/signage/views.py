@@ -4,6 +4,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from django.contrib.admin.views.decorators import staff_member_required
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
@@ -448,6 +449,8 @@ def api_dayoverview(request):
 
 @staff_member_required
 def yesplan_explore(request):
+    if not request.user.has_perm("signage.view_yesplansettings"):
+        raise PermissionDenied
     error, data = "", None
     try:
         data = yesplan.explore()

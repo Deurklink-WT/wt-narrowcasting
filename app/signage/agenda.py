@@ -18,10 +18,9 @@ from django.views.decorators.http import require_POST
 
 from . import yesplan
 from .admin import allowed_groups, can_manage_all
-from .models import ContentItem, Screen, ScreenGroup, YesplanZaal
+from .models import ContentItem, Screen, YesplanZaal
 
 MAX_DAYS = 45
-
 
 
 KIND_COLORS = {
@@ -30,6 +29,9 @@ KIND_COLORS = {
     ContentItem.KIND_WEBPAGE: "#e8590c",
     ContentItem.KIND_TEMPLATE: "#f08a24",
     ContentItem.KIND_DAYOVERVIEW: "#8a8a8a",
+    ContentItem.KIND_RSS: "#6d6d6d",
+    ContentItem.KIND_OV: "#6d6d6d",
+    ContentItem.KIND_SLIDESHOW: "#7b2d8e",
 }
 
 

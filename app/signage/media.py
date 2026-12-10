@@ -69,3 +69,29 @@ def human_size(n):
             return f"{n:.0f} {unit}" if unit in ("B", "kB") else f"{n:.1f} {unit}".replace(".", ",")
         n /= 1024
     return ""
+
+
+def ruim_bestand_op(sender, instance, **kwargs):
+    """Na het verwijderen van een mediabestand ook het bestand (en gedraaide video's) van schijf halen,
+    tenzij iets anders hetzelfde bestand nog gebruikt."""
+    from django.conf import settings
+    from django.db import transaction
+
+    from .models import ContentItem, MediaFile
+
+    naam = instance.file.name if instance.file else ""
+    if not naam:
+        return
+
+    def weg():
+        if MediaFile.objects.filter(file=naam).exists() or ContentItem.objects.filter(file=naam).exists():
+            return
+        storage = instance.file.storage
+        if storage.exists(naam):
+            storage.delete(naam)
+        root = Path(settings.MEDIA_ROOT)
+        rel = Path(naam)
+        for oud in (root / "gedraaid" / rel.parent).glob(f"{rel.stem}__r*.mp4"):
+            oud.unlink(missing_ok=True)
+
+    transaction.on_commit(weg)

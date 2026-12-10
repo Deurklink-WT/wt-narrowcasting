@@ -44,5 +44,5 @@ PORT=$(grep -E '^HTTP_PORT=' .env | cut -d= -f2)
 [ -n "${PORT:-}" ] && [ "$PORT" != "80" ] && IP="$IP:$PORT"
 say "Klaar!"
 echo "  Beheer:                 http://$IP/beheer/"
-echo "  Player artiesteningang: http://$IP/player/artiesteningang/"
-echo "  Player testscherm:      http://$IP/player/testscherm/"
+echo "  Player artiesteningang: http://$IP/artiesteningang"
+echo "  Player testscherm:      http://$IP/testscherm"

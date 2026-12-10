@@ -21,7 +21,7 @@
     // Verwijderen altijd achteraan, los van de rest.
     acties.sort(function (a, b) { return (a.waarde === "delete_selected") - (b.waarde === "delete_selected"); });
 
-    // In de lijst zelf (boven en eventueel onder): één regel uitleg of "2 geselecteerd", altijd even hoog,
+    // In de lijst zelf (boven en eventueel onder): een regel met "2 geselecteerd", altijd even hoog,
     // zodat de lijst niet verspringt als je iets aanvinkt.
     var regels = [];
     Array.prototype.forEach.call(balken, function (balk) {
@@ -76,7 +76,7 @@
       if (alles && alles.value === "1" && totaal) { n = totaal; }
       var tekst = n + " geselecteerd";
       teller.textContent = tekst;
-      regels.forEach(function (r) { r.textContent = n ? tekst + ": kies hieronder wat je ermee wilt doen." : "Vink regels aan om er iets mee te doen."; });
+      regels.forEach(function (r) { r.textContent = n ? tekst : ""; });
       Array.prototype.forEach.call(balken, function (b) { b.classList.toggle("wt-iets-gekozen", n > 0); });
       zwevend.classList.toggle("wt-zichtbaar", n > 0);
       document.body.classList.toggle("wt-actiebalk-open", n > 0);
