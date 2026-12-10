@@ -176,3 +176,59 @@ class LijstenTests(TestCase):
         r = self.client.get("/beheer/signage/contentitem/")
         self.assertContains(r, "OV-info")
         self.assertNotContains(r, "vertrektijden treinen (automatisch)")
+
+
+class BeveiligingTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.admin = User.objects.create_superuser("baas", "b@x.nl", "goed-wachtwoord-123")
+
+    def test_inloggen_afgeremd_na_te_veel_fouten(self):
+        from .inloggen import MAX_POGINGEN
+
+        for _ in range(MAX_POGINGEN):
+            r = self.client.post("/beheer/login/", {"username": "baas", "password": "fout"})
+            self.assertEqual(r.status_code, 200)
+        # Nu zelfs met het goede wachtwoord even niet
+        r = self.client.post("/beheer/login/", {"username": "baas", "password": "goed-wachtwoord-123"})
+        self.assertContains(r, "Te vaak een verkeerd wachtwoord")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_goed_inloggen_zet_teller_terug(self):
+        from .inloggen import MAX_POGINGEN
+
+        for _ in range(MAX_POGINGEN - 1):
+            self.client.post("/beheer/login/", {"username": "baas", "password": "fout"})
+        r = self.client.post("/beheer/login/", {"username": "baas", "password": "goed-wachtwoord-123"})
+        self.assertEqual(r.status_code, 302)
+        self.client.logout()
+        r = self.client.post("/beheer/login/", {"username": "baas", "password": "fout"})
+        self.assertNotContains(r, "Te vaak")
+
+    def test_ip_adres_niet_te_vervalsen(self):
+        from django.test import RequestFactory
+
+        from .inloggen import client_ip
+
+        rf = RequestFactory()
+        req = rf.get("/", HTTP_X_FORWARDED_FOR="1.2.3.4, 10.0.1.50", REMOTE_ADDR="172.18.0.5")
+        self.assertEqual(client_ip(req), "10.0.1.50")  # nginx zet het echte adres achteraan
+        self.assertEqual(client_ip(rf.get("/", REMOTE_ADDR="10.0.1.9")), "10.0.1.9")
+
+    def test_zalen_ophalen_alleen_met_post_en_recht(self):
+        from unittest import mock
+
+        self.client.force_login(self.admin)
+        with mock.patch("signage.yesplan.sync_zalen", return_value=(1, 3)) as sync:
+            self.client.get("/beheer/signage/yesplanzaal/ophalen/")
+            sync.assert_not_called()
+            r = self.client.post("/beheer/signage/yesplanzaal/ophalen/")
+            sync.assert_called_once()
+        self.assertEqual(r.status_code, 302)
+        u = User.objects.create_user("kijker", password="pw", is_staff=True)
+        self.client.force_login(u)
+        with mock.patch("signage.yesplan.sync_zalen", return_value=(1, 3)) as sync:
+            self.client.post("/beheer/signage/yesplanzaal/ophalen/")
+            sync.assert_not_called()

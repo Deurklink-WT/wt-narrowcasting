@@ -90,3 +90,9 @@
   font-size: 26px; background: #f6f2fb; border-radius: 4px; }
 img.wt-thumb { width: 80px; height: 48px; object-fit: cover; border-radius: 4px; display: block; background: #eee; }
 .wt-dias td.original p { display: none; }
+/* Knop rechtsboven die iets doet (POST) en eruitziet als de andere knoppen */
+.wt-tool-form { margin: 0; }
+.wt-tool-form button { display: block; border: 0; cursor: pointer; font: inherit; font-size: 0.6875rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.5px; padding: 3px 12px; line-height: 1.6; border-radius: 6px;
+  background: var(--object-tools-bg); color: var(--object-tools-fg, #fff); }
+.wt-tool-form button:hover { background: var(--object-tools-hover-bg); }

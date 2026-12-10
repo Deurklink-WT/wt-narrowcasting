@@ -27,15 +27,24 @@ def _zichtbare_schermen(user):
     return list(qs.filter(group__in=allowed_groups(user)))
 
 
-def _nu_op(screen, nu):
-    """Titels van wat er nu op het scherm staat (zelfde regels als de player)."""
-    from .views import items_for_screen
+def _lopende_items(nu):
+    """Alle planning die nu speelt, met de schermen en groepen erbij: één keer ophalen voor alle schermen."""
+    items = (ContentItem.objects.filter(is_active=True).select_related("slideshow")
+             .prefetch_related("groups", "screens").order_by("order", "title"))
+    return [i for i in items if i.plays_at(nu)]
 
+
+def _nu_op(screen, lopend):
+    """Titels van wat er nu op het scherm staat (zelfde regels als items_for_screen en de player)."""
     titels = []
-    for item in items_for_screen(screen):
-        if item.plays_at(nu):
-            titels.append(item.slideshow.name if item.kind == ContentItem.KIND_SLIDESHOW and item.slideshow_id
-                          else item.title)
+    for item in lopend:
+        if item.orientation not in ("all", screen.orientation):
+            continue
+        if not (screen.pk in {s.pk for s in item.screens.all()}
+                or (screen.group_id and screen.group_id in {g.pk for g in item.groups.all()})):
+            continue
+        titels.append(item.slideshow.name if item.kind == ContentItem.KIND_SLIDESHOW and item.slideshow_id
+                      else item.title)
     return titels
 
 
@@ -99,6 +108,7 @@ def meldingen(user, schermen):
 
 def scherm_kaarten(schermen):
     nu = timezone.now()
+    lopend = _lopende_items(nu) if schermen else []
     kaarten = []
     for s in schermen:
         if s.is_online:
@@ -112,7 +122,7 @@ def scherm_kaarten(schermen):
             "status": status,
             "klasse": klasse,
             "gezien": _tijd(s.last_seen),
-            "nu": _nu_op(s, nu),
+            "nu": _nu_op(s, lopend),
             "url": reverse("admin:signage_screen_change", args=[s.pk]),
             "player": reverse("player_kort", args=[s.key]),
         })

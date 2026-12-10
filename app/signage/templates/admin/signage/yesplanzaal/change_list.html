@@ -1,5 +1,5 @@
 {% extends "admin/signage/change_list.html" %}
 {% block object-tools-items %}
-<li><a href="{% url 'admin:signage_yesplanzaal_ophalen' %}">Zalen ophalen uit Yesplan</a></li>
+{% if perms.signage.change_yesplanzaal %}<li><form method="post" action="{% url 'admin:signage_yesplanzaal_ophalen' %}" class="wt-tool-form">{% csrf_token %}<button type="submit">Zalen ophalen uit Yesplan</button></form></li>{% endif %}
 {{ block.super }}
 {% endblock %}

@@ -30,8 +30,9 @@ PLAYER_VERSION = _player_version()
 
 
 def _client_ip(request):
-    fwd = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    return (fwd.split(",")[0].strip() if fwd else request.META.get("REMOTE_ADDR")) or None
+    from .inloggen import client_ip
+
+    return client_ip(request)
 
 
 def pauze(show):

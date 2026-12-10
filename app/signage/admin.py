@@ -16,6 +16,7 @@ from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django.utils.text import capfirst
 
+from .inloggen import InlogForm
 from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, YesplanSettings, YesplanZaal
 
 def _netwerk_adressen():
@@ -202,12 +203,16 @@ class YesplanZaalAdmin(Strak):
     def ophalen(self, request):
         from . import yesplan
 
+        terug = HttpResponseRedirect(reverse("admin:signage_yesplanzaal_changelist"))
+        if request.method != "POST" or not self.has_change_permission(request):
+            self.message_user(request, "Je mag de zalen niet ophalen.", messages.ERROR)
+            return terug
         try:
             new, total = yesplan.sync_zalen()
             self.message_user(request, f"{total} zalen opgehaald uit Yesplan, waarvan {new} nieuw.", messages.SUCCESS)
         except yesplan.YesplanError as exc:
             self.message_user(request, str(exc), messages.ERROR)
-        return HttpResponseRedirect(reverse("admin:signage_yesplanzaal_changelist"))
+        return terug
 
 
 @admin.register(ScreenGroup)
@@ -1470,6 +1475,8 @@ def _index_met_overzicht(request, extra_context=None):
 
 
 admin.site.index = _index_met_overzicht
+
+admin.site.login_form = InlogForm  # na te veel verkeerde wachtwoorden een kwartier wachten
 
 
 class DiaInline(admin.TabularInline):
