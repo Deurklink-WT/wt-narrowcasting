@@ -3,7 +3,7 @@ from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import RedirectView
 
-from signage import agenda
+from signage import agenda, versie
 
 admin.site.site_header = "Narrowcasting Wilminktheater"
 admin.site.site_title = "Narrowcasting WT"
@@ -15,6 +15,7 @@ urlpatterns = [
     path("beheer/agenda/data/", agenda.agenda_data, name="agenda_data"),
     path("beheer/agenda/verplaats/", agenda.agenda_move, name="agenda_move"),
     path("beheer/agenda/zalen/", agenda.agenda_zalen_opslaan, name="agenda_zalen_opslaan"),
+    path("beheer/versie/", admin.site.admin_view(versie.pagina), name="versie"),
     path("beheer/", admin.site.urls),
     path("", include("signage.urls")),
 ]

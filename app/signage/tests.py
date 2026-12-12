@@ -1150,3 +1150,51 @@ class MediaOpruimenTests(MediaEnSjabloonTests):
         with self.captureOnCommitCallbacks(execute=True):
             mf.delete()
         self.assertFalse(os.path.exists(pad))
+
+
+class VersieTests(TestCase):
+    def setUp(self):
+        from . import versie
+
+        versie.wijzigingen.cache_clear()
+        versie.bouwinfo.cache_clear()
+        self.admin = User.objects.create_superuser("baas", "b@x.nl", "pw")
+
+    def test_wijzigingen_gelezen(self):
+        from . import versie
+
+        versies = versie.wijzigingen()
+        self.assertTrue(versies)
+        self.assertRegex(versies[0]["nummer"], r"^\d+\.\d+\.\d+$")
+        self.assertTrue(all(v["punten"] for v in versies))
+        self.assertEqual(versie.huidige()["nummer"], versies[0]["nummer"])
+
+    def test_bouwinfo_uit_bestand(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from . import versie
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "bouwinfo.json"
+            p.write_text(json.dumps({"commit": "abc1234", "tak": "main", "geinstalleerd": "2026-12-10 20:00"}))
+            with mock.patch.object(versie, "BOUWINFO", p):
+                versie.bouwinfo.cache_clear()
+                info = versie.huidige()
+        self.assertEqual(info["commit"], "abc1234")
+        self.assertEqual(info["geinstalleerd"], "2026-12-10 20:00")
+
+    def test_pagina_en_voet(self):
+        from . import versie
+
+        self.client.force_login(self.admin)
+        r = self.client.get("/beheer/versie/")
+        self.assertContains(r, "Versie en wijzigingen")
+        self.assertContains(r, versie.wijzigingen()[-1]["punten"][0])
+        r = self.client.get("/beheer/")
+        self.assertContains(r, f"Narrowcasting versie {versie.huidige()['nummer']}")
+
+    def test_pagina_alleen_ingelogd(self):
+        r = self.client.get("/beheer/versie/")
+        self.assertEqual(r.status_code, 302)

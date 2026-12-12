@@ -13,3 +13,4 @@
 {% endblock %}
 {% block nav-global %}{% endblock %}
 {% block usertools %}{% endblock %}
+{% block footer %}<div id="footer">{% if wt_versie %}<p class="wt-versie"><a href="{% url 'versie' %}" title="Versie en wijzigingen">Narrowcasting versie {{ wt_versie.nummer }}{% if wt_versie.commit %} · {{ wt_versie.commit }}{% endif %}</a></p>{% endif %}</div>{% endblock %}
