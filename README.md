@@ -87,6 +87,18 @@ Tips voor bestanden:
 - Video: MP4 met H.264, liefst niet groter dan 1080p. Geluid staat altijd uit.
 - Webpagina's: sommige sites weigeren het om in een ander scherm getoond te worden; die blijven dan leeg.
 
+**Bewegwijzering bij voorstellingen** (alleen Marketing; Techniek kan het aanzetten bij Groepen):
+- *Bewegwijzering: schermen en pijlen*: per zaal kies je een scherm óf een schermgroep, de pijl naar de zaal,
+  eventueel informatieregels (bijv. `Ingang: F`) en een pijl naar de uitgang. Een eigen regel van een scherm gaat
+  voor die van zijn groep.
+- Daarna komt bij elke voorstelling uit Yesplan de bewegwijzering **vanzelf** op die schermen: naar de zaal van
+  1 uur voor aanvang tot het einde (of tot 1 uur erna als er geen uitgang is), naar de uitgang van 10 minuten
+  voor tot 30 minuten na het einde. Titel, zaal en tijden komen uit Yesplan, met het sjabloon *Bewegwijzering voorstelling*
+  en *Uitgang na de voorstelling*.
+- *Bewegwijzering* (de aparte agenda): gestippeld = automatisch en nog niet gecontroleerd, vol = gecontroleerd
+  (met naam en tijd), grijs = overgeslagen. Klik op een blok om per scherm af te vinken, over te slaan of aan te
+  passen. Aanpassen maakt er een gewoon planning-item van; verwijder je dat, dan staat het automatische voorstel er weer.
+
 **Een nieuw scherm**: Beheer → Schermen → *scherm toevoegen*. Na opslaan staat het player-adres in het scherm.
 Dat is kort: het serveradres plus de schermcode, bijv. `http://10.0.1.210/artiesteningang`. Houd de schermcode kort, dan typ je hem
 makkelijk met de afstandsbediening. Het oude adres `/player/<schermcode>/` blijft ook werken.

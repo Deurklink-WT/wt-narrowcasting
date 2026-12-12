@@ -1,0 +1,252 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'signage/agenda.css' %}"><link rel="stylesheet" href="{% static 'signage/bewegwijzering.css' %}">{% endblock %}
+{% block extrahead %}{{ block.super }}
+<script src="{% static 'signage/fullcalendar/index.global.min.js' %}"></script>
+<script src="{% static 'signage/fullcalendar/nl.global.min.js' %}"></script>
+{% endblock %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Beheer</a> › Bewegwijzering</div>{% endblock %}
+{% block content %}
+<div id="agenda-app">
+  <div class="agenda-bar">
+    <label>Bekijk voor
+      <select id="bw-scherm">
+        <option value="">Alle schermen met bewegwijzering</option>
+        {% for s in screens %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <span class="bw-legenda">
+      <span><i class="dot bw-dot-open"></i> automatisch, nog niet gecontroleerd</span>
+      <span><i class="dot bw-dot-gecontroleerd"></i> gecontroleerd</span>
+      <span><i class="dot bw-dot-overgeslagen"></i> overgeslagen</span>
+    </span>
+    {% if mag_wijzigen %}<button type="button" class="button" id="bw-alles">Alles in beeld afvinken</button>{% endif %}
+    {% if mag_regels %}<a href="{{ regels_url }}">Schermen en pijlen instellen</a>{% endif %}
+    <span id="agenda-status" class="agenda-status"></span>
+  </div>
+  {% if not screens %}
+  <p class="bw-leeg">Er zijn nog geen schermen met bewegwijzering. Stel bij <a href="{{ regels_url }}">Schermen en pijlen</a> in welk scherm (of welke schermgroep) welke kant op wijst naar een zaal.</p>
+  {% endif %}
+  <div id="agenda"></div>
+
+  <div id="agenda-pop" class="agenda-pop bw-pop" hidden>
+    <button type="button" class="pop-close" aria-label="Sluiten">×</button>
+    <div class="pop-zaal"></div>
+    <h3 class="pop-title"></h3>
+    <dl class="pop-times"></dl>
+    <table class="bw-tabel"><tbody></tbody></table>
+    {% if mag_wijzigen %}
+    <div class="bw-knoppen">
+      <button type="button" class="button bw-blok-controleer">Alles afvinken</button>
+      <button type="button" class="button bw-blok-overslaan">Alles overslaan</button>
+    </div>
+    {% endif %}
+  </div>
+
+  <div id="agenda-modal" class="agenda-modal" hidden>
+    <div class="agenda-modal-box" role="dialog" aria-modal="true" aria-label="Aanpassen">
+      <div class="agenda-modal-head">
+        <span class="agenda-modal-title">Aanpassen</span>
+        <span class="agenda-modal-acties"><button type="button" class="agenda-modal-close" aria-label="Sluiten">×</button></span>
+      </div>
+      <iframe id="agenda-frame" title="Formulier"></iframe>
+    </div>
+  </div>
+</div>
+<form id="agenda-csrf" hidden>{% csrf_token %}</form>
+<script>
+(function () {
+  'use strict';
+  var MAG_WIJZIGEN = {{ mag_wijzigen|yesno:"true,false" }};
+  var MAG_AANPASSEN = {{ mag_aanpassen|yesno:"true,false" }};
+  var DATA_URL = '{% url "bewegwijzering_data" %}';
+  var ACTIE_URL = '{% url "bewegwijzering_actie" %}';
+  var schermSel = document.getElementById('bw-scherm');
+  var status = document.getElementById('agenda-status');
+  var pop = document.getElementById('agenda-pop');
+  var huidig = null;  // het blok in de popup
+
+  try {
+    var saved = JSON.parse(localStorage.getItem('wtnc-bewegwijzering') || '{}');
+    if (saved.s && schermSel.querySelector('option[value="' + saved.s + '"]')) { schermSel.value = saved.s; }
+  } catch (e) {}
+  function remember(view) {
+    try { localStorage.setItem('wtnc-bewegwijzering', JSON.stringify({ s: schermSel.value, v: view || (cal && cal.view.type) })); } catch (e) {}
+  }
+  function melding(tekst, fout) { status.textContent = tekst; status.className = 'agenda-status' + (fout ? ' error' : ''); }
+  function hidePop() { pop.hidden = true; huidig = null; }
+
+  function post(body) {
+    var token = document.querySelector('#agenda-csrf input[name=csrfmiddlewaretoken]').value;
+    melding('Opslaan…');
+    return fetch(ACTIE_URL, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+      body: JSON.stringify(body)
+    }).then(function (r) { return r.json().catch(function () { return { ok: false, error: 'fout ' + r.status }; }); })
+      .then(function (res) { if (!res.ok) { throw new Error(res.error || 'Mislukt'); } melding('Opgeslagen.'); return res; })
+      .catch(function (err) { melding('Niet gelukt: ' + err.message, true); throw err; });
+  }
+  function blokActie(actie, ids) {
+    var p = huidig;
+    return post({ actie: actie, day: p.day, event_id: p.event_id, soort: p.soort, schermen: ids })
+      .then(function () { herlaad(p); });
+  }
+  // Na een actie de agenda verversen en de popup van hetzelfde blok opnieuw tonen.
+  var heropen = null;
+  function herlaad(p) { heropen = p ? p.day + '|' + p.event_id + '|' + p.soort : null; cal.refetchEvents(); }
+
+  // ---- Popup met de schermen van één voorstelling ----
+  var STATUS = {
+    automatisch: ['automatisch', 'staat vanzelf op het scherm, nog niet gecontroleerd'],
+    gecontroleerd: ['✓ gecontroleerd', ''],
+    overgeslagen: ['overgeslagen', 'komt niet op het scherm'],
+    aangepast: ['aangepast', 'eigen planning-item']
+  };
+  function knop(tekst, fn, cls) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'bw-mini ' + (cls || ''); b.textContent = tekst;
+    b.addEventListener('click', fn); return b;
+  }
+  function toonPop(ev, el) {
+    var p = ev.extendedProps; huidig = p;
+    pop.querySelector('.pop-zaal').textContent = (p.soort === 'uitgang' ? 'Uitgang · ' : 'Naar de zaal · ') + p.zaal;
+    pop.querySelector('.pop-title').textContent = p.naam;
+    var dl = pop.querySelector('.pop-times'); dl.innerHTML = '';
+    [['zaal open', p.zaal_open], ['aanvang', p.aanvang], ['einde', p.einde]].forEach(function (r) {
+      if (!r[1]) { return; }
+      var dt = document.createElement('dt'); dt.textContent = r[0];
+      var dd = document.createElement('dd'); dd.textContent = r[1];
+      dl.appendChild(dt); dl.appendChild(dd);
+    });
+    var tb = pop.querySelector('.bw-tabel tbody'); tb.innerHTML = '';
+    p.schermen.forEach(function (s) {
+      var tr = document.createElement('tr'); tr.className = 'bw-rij bw-' + s.status;
+      var td1 = document.createElement('td'); td1.className = 'bw-pijl'; td1.textContent = s.pijl || '–'; td1.title = s.pijl_tekst;
+      var td2 = document.createElement('td');
+      var naam = document.createElement('div'); naam.className = 'bw-naam'; naam.textContent = s.naam + (s.via ? ' (via ' + s.via + ')' : '');
+      var sub = document.createElement('div'); sub.className = 'bw-sub';
+      sub.textContent = s.van_tekst + '–' + s.tot_tekst + (s.info ? ' · ' + s.info : '');
+      var st = document.createElement('div'); st.className = 'bw-status';
+      var info = STATUS[s.status] || [s.status, ''];
+      st.textContent = info[0] + (s.door ? ' door ' + s.door + ' (' + s.moment + ')' : '') + (info[1] && !s.door ? ' · ' + info[1] : '');
+      td2.appendChild(naam); td2.appendChild(sub); td2.appendChild(st);
+      var td3 = document.createElement('td'); td3.className = 'bw-acties';
+      if (MAG_WIJZIGEN) {
+        if (s.status === 'automatisch') {
+          td3.appendChild(knop('✓ Afvinken', function () { blokActie('controleer', [s.id]); }, 'bw-ok'));
+        }
+        if (s.status !== 'overgeslagen' && s.status !== 'aangepast') {
+          td3.appendChild(knop('Overslaan', function () { blokActie('overslaan', [s.id]); }));
+        }
+        if (MAG_AANPASSEN && s.status !== 'overgeslagen') {
+          td3.appendChild(knop('Aanpassen', function () {
+            if (s.item_url) { openForm(s.item_url, s.naam); return; }
+            post({ actie: 'aanpassen', day: p.day, event_id: p.event_id, soort: p.soort, schermen: [s.id] })
+              .then(function (res) { openForm(res.url, s.naam); });
+          }));
+        }
+        if (s.status !== 'automatisch') {
+          td3.appendChild(knop('Terug naar automatisch', function () { blokActie('automatisch', [s.id]); }, 'bw-link'));
+        }
+      }
+      tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tb.appendChild(tr);
+    });
+    pop.hidden = false;
+    if (el) {
+      var box = el.getBoundingClientRect();
+      var left = Math.min(window.scrollX + box.right + 8, window.scrollX + document.documentElement.clientWidth - pop.offsetWidth - 12);
+      if (left < window.scrollX + box.right + 8) { left = Math.max(12, window.scrollX + box.left - pop.offsetWidth - 8); }
+      pop.style.left = left + 'px';
+      pop.style.top = (window.scrollY + box.top) + 'px';
+    }
+  }
+  if (MAG_WIJZIGEN) {
+    pop.querySelector('.bw-blok-controleer').addEventListener('click', function () {
+      blokActie('controleer', huidig.schermen.filter(function (s) { return s.status === 'automatisch'; }).map(function (s) { return s.id; }));
+    });
+    pop.querySelector('.bw-blok-overslaan').addEventListener('click', function () {
+      blokActie('overslaan', huidig.schermen.filter(function (s) { return s.status !== 'aangepast'; }).map(function (s) { return s.id; }));
+    });
+    document.getElementById('bw-alles').addEventListener('click', function () {
+      post({ actie: 'controleer_alles', start: cal.view.activeStart.toISOString(), end: cal.view.activeEnd.toISOString(), scherm: schermSel.value })
+        .then(function (res) { melding(res.aantal + ' voorstel(len) afgevinkt.'); herlaad(null); });
+    });
+  }
+
+  // ---- Planning-item aanpassen in een venster bovenop de agenda ----
+  var modal = document.getElementById('agenda-modal');
+  var frame = document.getElementById('agenda-frame');
+  function openForm(url, title) {
+    pop.hidden = true;
+    modal.querySelector('.agenda-modal-title').textContent = 'Aanpassen · ' + (title || '');
+    frame.src = url + (url.indexOf('?') === -1 ? '?' : '&') + '_popup=1';
+    modal.hidden = false; document.body.style.overflow = 'hidden';
+  }
+  function closeForm() {
+    modal.hidden = true; frame.src = 'about:blank'; document.body.style.overflow = '';
+    herlaad(huidig);
+  }
+  frame.addEventListener('load', function () {
+    var doc; try { doc = frame.contentDocument; } catch (e) { return; }
+    if (doc && doc.getElementById('django-admin-popup-response-constants')) { closeForm(); }
+  });
+  modal.querySelector('.agenda-modal-close').addEventListener('click', closeForm);
+  modal.addEventListener('click', function (e) { if (e.target === modal) { closeForm(); } });
+
+  var initialView = 'timeGridWeek';
+  try { initialView = JSON.parse(localStorage.getItem('wtnc-bewegwijzering') || '{}').v || initialView; } catch (e) {}
+
+  var cal = new FullCalendar.Calendar(document.getElementById('agenda'), {
+    locale: 'nl', firstDay: 1, initialView: initialView,
+    headerToolbar: { left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,listWeek' },
+    buttonText: { today: 'Vandaag', day: 'Dag', week: 'Week', list: 'Lijst' },
+    allDaySlot: false, height: 'auto', expandRows: true,
+    slotMinTime: '07:00:00', slotMaxTime: '24:00:00', scrollTime: '17:00:00', slotDuration: '00:30:00',
+    nowIndicator: true, weekNumbers: true, weekText: 'wk',
+    eventMinHeight: 22, eventShortHeight: 40, slotEventOverlap: false,
+    eventTimeFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
+    slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
+    noEventsContent: 'Geen voorstellingen met bewegwijzering in deze periode.',
+    events: function (info, ok, fail) {
+      melding('Laden…');
+      fetch(DATA_URL + '?start=' + encodeURIComponent(info.startStr) + '&end=' + encodeURIComponent(info.endStr) +
+            '&scherm=' + encodeURIComponent(schermSel.value), { credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) { throw new Error('fout ' + r.status); } return r.json(); })
+        .then(function (data) {
+          melding(data.errors.length ? data.errors[0] : '', data.errors.length > 0);
+          ok(data.events);
+          if (heropen) {
+            var ev = data.events.filter(function (e) { return e.id === heropen; })[0];
+            heropen = null;
+            if (ev && !pop.hidden) { toonPop({ extendedProps: ev.extendedProps }, null); }
+          }
+        })
+        .catch(function (err) { melding('Bewegwijzering kon niet laden (' + err.message + ').', true); fail(err); });
+    },
+    eventContent: function (arg) {
+      var p = arg.event.extendedProps;
+      var wrap = document.createElement('div'); wrap.className = 'ev-wrap';
+      var n = document.createElement('div'); n.className = 'ev-line';
+      var b = document.createElement('span'); b.className = 'ev-name'; b.textContent = arg.event.title; n.appendChild(b);
+      var z = document.createElement('div'); z.className = 'ev-sub';
+      var aantal = p.schermen.length + (p.schermen.length === 1 ? ' scherm' : ' schermen');
+      z.textContent = p.zaal + ' · ' + aantal + (p.open ? ' · ' + p.open + ' te controleren' : ' · ✓');
+      wrap.appendChild(n); wrap.appendChild(z);
+      return { domNodes: [wrap] };
+    },
+    eventClick: function (arg) { arg.jsEvent.preventDefault(); toonPop(arg.event, arg.el); },
+    datesSet: function (arg) { hidePop(); remember(arg.view.type); }
+  });
+  cal.render();
+
+  schermSel.addEventListener('change', function () { remember(); hidePop(); cal.refetchEvents(); });
+  pop.querySelector('.pop-close').addEventListener('click', hidePop);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { if (!modal.hidden) { closeForm(); } else { hidePop(); } }
+  });
+  document.addEventListener('click', function (e) {
+    if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('.fc-event')) { hidePop(); }
+  });
+})();
+</script>
+{% endblock %}

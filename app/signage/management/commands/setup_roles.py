@@ -19,7 +19,8 @@ ROLES = {
     },
     # Marketing maakt sjablonen en campagnes en plant overal.
     "Marketing": {
-        "signage": ["contentitem", "slideshow", "dia", "mediafile", "mediamap", "mediacategorie", "sjabloon", "rssfeed"],
+        "signage": ["contentitem", "slideshow", "dia", "mediafile", "mediamap", "mediacategorie", "sjabloon", "rssfeed",
+                    "bewegwijzeringbesluit", "wegwijsregel"],
         "view": ["screen", "screengroup", "yesplansettings", "yesplanzaal", "ovsettings"],
         "extra": ["manage_all_content"],
     },

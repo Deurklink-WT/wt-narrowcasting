@@ -305,3 +305,89 @@ def agenda_zalen_opslaan(request):
         return JsonResponse({"ok": False, "error": "Kies eerst een scherm of schermgroep."}, status=400)
     obj.zalen.set(YesplanZaal.objects.filter(pk__in=ids))
     return JsonResponse({"ok": True})
+
+
+# ---------------------------------------------------------------------------
+# Bewegwijzering: aparte agenda met de automatische voorstellen per voorstelling
+
+def _mag_bewegwijzering(user, actie="view"):
+    return user.has_perm(f"signage.{actie}_bewegwijzeringbesluit")
+
+
+@staff_member_required
+@never_cache
+def bewegwijzering(request):
+    from . import bewegwijzering as bw
+
+    if not _mag_bewegwijzering(request.user):
+        raise PermissionDenied
+    context = {
+        **admin.site.each_context(request),
+        "title": "Bewegwijzering",
+        "screens": list(bw.schermen()),
+        "mag_wijzigen": _mag_bewegwijzering(request.user, "change"),
+        "mag_aanpassen": _mag_bewegwijzering(request.user, "change") and request.user.has_perm("signage.add_contentitem"),
+        "regels_url": reverse("admin:signage_wegwijsregel_changelist"),
+        "mag_regels": request.user.has_perm("signage.view_wegwijsregel"),
+    }
+    return render(request, "signage/bewegwijzering.html", context)
+
+
+@staff_member_required
+@never_cache
+def bewegwijzering_data(request):
+    from . import bewegwijzering as bw
+
+    if not _mag_bewegwijzering(request.user):
+        raise PermissionDenied
+    first = _to_date(request.GET.get("start")) or timezone.localdate()
+    last = (_to_date(request.GET.get("end")) or first + timedelta(days=7)) - timedelta(days=1)
+    last = min(max(last, first), first + timedelta(days=MAX_DAYS))
+    scherm = request.GET.get("scherm", "")
+    blokken, errors = bw.voorstellen(first, last, int(scherm) if scherm.isdigit() else None)
+    events = []
+    for b in blokken:
+        uitgang = b["soort"] == "uitgang"
+        events.append({
+            "id": f"{b['day']}|{b['event_id']}|{b['soort']}",
+            "title": ("Uitgang · " if uitgang else "") + b["naam"],
+            "start": b["start"],
+            "end": b["end"],
+            "allDay": False,
+            "classNames": ["bw-" + b["status"], "bw-uitgang" if uitgang else "bw-zaal"],
+            "extendedProps": b,
+        })
+    return JsonResponse({"events": events, "errors": errors})
+
+
+@staff_member_required
+@require_POST
+def bewegwijzering_actie(request):
+    from . import bewegwijzering as bw
+
+    if not _mag_bewegwijzering(request.user, "change"):
+        return JsonResponse({"ok": False, "error": "Je mag de bewegwijzering niet wijzigen."}, status=403)
+    try:
+        data = json.loads(request.body)
+        naam = data["actie"]
+        if naam == "controleer_alles":
+            first = _to_date(data.get("start"))
+            last = _to_date(data.get("end")) - timedelta(days=1)
+            if not first or last < first or (last - first).days > MAX_DAYS:
+                raise ValueError
+            scherm = str(data.get("scherm") or "")
+            n, _ = bw.controleer_alles(first, last, request.user, int(scherm) if scherm.isdigit() else None)
+            return JsonResponse({"ok": True, "aantal": n})
+        day, event_id, soort = data["day"], str(data["event_id"]), data["soort"]
+        ids = [int(i) for i in data.get("schermen", [])]
+        if naam == "aanpassen":
+            if not request.user.has_perm("signage.add_contentitem") or len(ids) != 1:
+                return JsonResponse({"ok": False, "error": "Je mag geen planning maken."}, status=403)
+            item = bw.aanpassen(day, event_id, soort, ids[0], request.user)
+            return JsonResponse({"ok": True, "url": reverse("admin:signage_contentitem_change", args=[item.pk])})
+        n = bw.actie(naam, day, event_id, soort, ids, request.user)
+    except bw.BewegwijzeringFout as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return JsonResponse({"ok": False, "error": "Onbegrijpelijke opdracht."}, status=400)
+    return JsonResponse({"ok": True, "aantal": n})

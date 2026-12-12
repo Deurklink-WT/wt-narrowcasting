@@ -281,7 +281,7 @@ class MDCTests(TestCase):
         self.assertEqual([a["app_label"] for a in apps], ["signage", "yesplan", "auth"])
         self.assertEqual([m["object_name"] for m in apps[1]["models"]], ["YesplanSettings", "YesplanZaal"])
         narrowcasting = [m["object_name"] for m in apps[0]["models"]]
-        self.assertEqual(narrowcasting, ["Agenda", "ContentItem", "Slideshow", "MediaFile", "Sjabloon", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"])
+        self.assertEqual(narrowcasting, ["Agenda", "Bewegwijzering", "WegwijsRegel", "ContentItem", "Slideshow", "MediaFile", "Sjabloon", "Screen", "ScreenGroup", "RSSFeed", "OVSettings"])
 
 
 class AgendaVerplaatsTests(TestCase):
@@ -1198,3 +1198,129 @@ class VersieTests(TestCase):
     def test_pagina_alleen_ingelogd(self):
         r = self.client.get("/beheer/versie/")
         self.assertEqual(r.status_code, 302)
+class BewegwijzeringTests(TestCase):
+    """Automatische bewegwijzering per voorstelling: vanzelf op het scherm, afvinken, overslaan, aanpassen."""
+
+    def setUp(self):
+        from datetime import datetime
+
+        from .models import WegwijsRegel, YesplanZaal
+
+        self.user = User.objects.create_superuser("bw", "bw@example.org", "x")
+        self.client.force_login(self.user)
+        self.pay = YesplanZaal.objects.create(yesplan_id="z1", code="PAY. Zaal", display_name="PAY. Zaal")
+        self.kleine = YesplanZaal.objects.create(yesplan_id="z2", code="Kleine Zaal", display_name="Kleine Zaal")
+        self.groep = ScreenGroup.objects.create(name="Foyer")
+        self.foyer = Screen.objects.create(name="Foyer 1", group=self.groep)
+        self.trap = Screen.objects.create(name="Trap")
+        self.los = Screen.objects.create(name="Kassa")
+        # Groepsregel voor PAY, plus een eigen regel op de trap voor de kleine zaal met uitgang.
+        WegwijsRegel.objects.create(group=self.groep, zaal=self.pay, pijl="left", info_rows="Ingang: F")
+        WegwijsRegel.objects.create(screen=self.trap, zaal=self.kleine, pijl="up", uitgang_pijl="down")
+        self.day = timezone.localdate() + timedelta(days=1)
+        tz = timezone.get_current_timezone()
+        start = datetime.combine(self.day, datetime.min.time(), tzinfo=tz).replace(hour=20, minute=15)
+        self.show = {"id": "77", "name": "CATS", "location": "PAY. Zaal", "location_ids": ["z1"],
+                     "start": start.isoformat(), "start_text": "20:15",
+                     "end": (start + timedelta(hours=2, minutes=30)).isoformat(), "end_text": "22:45",
+                     "doors_text": "19:30", "day": self.day.isoformat()}
+        self.show2 = {**self.show, "id": "88", "name": "Cabaret", "location": "Kleine Zaal", "location_ids": ["z2"]}
+        p = mock.patch("signage.yesplan.events_for_range", return_value=([self.show, self.show2], []))
+        p.start()
+        self.addCleanup(p.stop)
+        f = mock.patch("signage.yesplan.find_event",
+                       side_effect=lambda day, eid: next((s for s in (self.show, self.show2) if s["id"] == str(eid)), None))
+        f.start()
+        self.addCleanup(f.stop)
+
+    def _data(self):
+        r = self.client.get("/beheer/bewegwijzering/data/", {"start": self.day.isoformat(),
+                                                             "end": (self.day + timedelta(days=1)).isoformat()})
+        self.assertEqual(r.status_code, 200)
+        return {e["id"]: e["extendedProps"] for e in r.json()["events"]}
+
+    def _actie(self, **body):
+        import json
+
+        return self.client.post("/beheer/bewegwijzering/actie/", json.dumps(body), content_type="application/json")
+
+    def test_voorstellen_per_scherm_en_groep(self):
+        data = self._data()
+        d = self.day.isoformat()
+        self.assertEqual(set(data), {f"{d}|77|zaal", f"{d}|88|zaal", f"{d}|88|uitgang"})
+        cats = data[f"{d}|77|zaal"]
+        self.assertEqual([(s["naam"], s["pijl"], s["via"], s["status"]) for s in cats["schermen"]],
+                         [("Foyer 1", "←", "Foyer", "automatisch")])
+        self.assertEqual((cats["schermen"][0]["van_tekst"], cats["schermen"][0]["tot_tekst"]), ("19:15", "23:45"))
+        # Met uitgang: naar de zaal tot 10 min voor het einde, uitgang tot 30 min erna.
+        zaal = data[f"{d}|88|zaal"]["schermen"][0]
+        uit = data[f"{d}|88|uitgang"]["schermen"][0]
+        self.assertEqual((zaal["van_tekst"], zaal["tot_tekst"]), ("19:15", "22:35"))
+        self.assertEqual((uit["van_tekst"], uit["tot_tekst"], uit["pijl"]), ("22:35", "23:15", "↓"))
+        r = self.client.get("/beheer/bewegwijzering/")
+        self.assertContains(r, "Alles in beeld afvinken")
+
+    def test_vanzelf_op_het_scherm_en_overslaan(self):
+        from datetime import datetime
+
+        from .views import items_for_screen, serialize_item
+        from django.test import RequestFactory
+
+        moment = datetime.fromisoformat(self.show["start"])
+
+        def auto(screen):
+            with mock.patch("signage.bewegwijzering.timezone.now", return_value=moment):
+                return [i for i in items_for_screen(screen) if isinstance(i.id, str)]
+
+        items = auto(self.foyer)
+        self.assertEqual(len(items), 1)
+        t = serialize_item(items[0], RequestFactory().get("/"))["template"]
+        self.assertEqual((t["heading"], t["arrow"]), ("CATS", "left"))
+        self.assertEqual([r["label"] for r in t["rows"]][:2], ["Ingang", "Zaal open"])
+        self.assertEqual(auto(self.los), [])
+        r = self._actie(actie="overslaan", day=self.day.isoformat(), event_id="77", soort="zaal",
+                        schermen=[self.foyer.pk])
+        self.assertTrue(r.json()["ok"])
+        self.assertEqual(auto(self.foyer), [])
+        self._actie(actie="automatisch", day=self.day.isoformat(), event_id="77", soort="zaal", schermen=[self.foyer.pk])
+        self.assertEqual(len(auto(self.foyer)), 1)
+
+    def test_afvinken_zichtbaar_met_naam(self):
+        r = self._actie(actie="controleer_alles", start=self.day.isoformat(), end=(self.day + timedelta(days=1)).isoformat())
+        self.assertEqual(r.json()["aantal"], 3)
+        for blok in self._data().values():
+            self.assertEqual(blok["status"], "gecontroleerd")
+            self.assertEqual(blok["schermen"][0]["door"], "bw")
+
+    def test_aanpassen_maakt_planning_item(self):
+        d = self.day.isoformat()
+        r = self._actie(actie="aanpassen", day=d, event_id="77", soort="zaal", schermen=[self.foyer.pk])
+        self.assertTrue(r.json()["ok"], r.content)
+        item = ContentItem.objects.get()
+        self.assertEqual(list(item.screens.all()), [self.foyer])
+        self.assertEqual((item.arrow, item.info_rows, item.yesplan_event), ("left", "Ingang: F", "77"))
+        self.assertEqual(self._data()[f"{d}|77|zaal"]["schermen"][0]["status"], "aangepast")
+        # Het eigen item vervangt het automatische: niet dubbel op het scherm.
+        from datetime import datetime
+
+        from .views import items_for_screen
+
+        with mock.patch("signage.bewegwijzering.timezone.now", return_value=datetime.fromisoformat(self.show["start"])):
+            self.assertEqual([i for i in items_for_screen(self.foyer) if isinstance(i.id, str)], [])
+        # Item verwijderen = terug naar automatisch.
+        item.delete()
+        self.assertEqual(self._data()[f"{d}|77|zaal"]["schermen"][0]["status"], "automatisch")
+
+    def test_alleen_met_rechten(self):
+        horeca = User.objects.create_user("h", password="x", is_staff=True)
+        self.client.force_login(horeca)
+        self.assertEqual(self.client.get("/beheer/bewegwijzering/").status_code, 403)
+        self.assertEqual(self._actie(actie="controleer_alles", start="2026-01-01", end="2026-01-02").status_code, 403)
+        from django.core.management import call_command
+
+        call_command("setup_roles", verbosity=0)
+        marketing = User.objects.create_user("m", password="x", is_staff=True)
+        marketing.groups.add(Group.objects.get(name="Marketing"))
+        self.client.force_login(marketing)
+        self.assertEqual(self.client.get("/beheer/bewegwijzering/").status_code, 200)
+        self.assertEqual(self.client.get("/beheer/signage/wegwijsregel/add/").status_code, 200)
