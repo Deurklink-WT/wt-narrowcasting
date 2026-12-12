@@ -1,6 +1,6 @@
 {% extends "admin/base_site.html" %}
 {% block breadcrumbs %}
-<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Start</a> › <a href="{% url 'admin:signage_mediafile_changelist' %}">Media</a> › Uploaden</div>
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Voorpagina</a> › <a href="{% url 'admin:signage_mediafile_changelist' %}">Media</a> › Uploaden</div>
 {% endblock %}
 {% block content %}
 <div id="content-main" class="wt-zoeken">
@@ -18,7 +18,10 @@
       <p><label>{{ form.slideshow.label }} {{ form.slideshow }}</label> {{ form.slideshow.errors }}</p>
       <p><label>{{ form.nieuwe_slideshow.label }} {{ form.nieuwe_slideshow }}</label> {{ form.nieuwe_slideshow.errors }}</p>
     </fieldset>
-    <button type="submit" class="button default" onclick="this.textContent='Bezig met uploaden…';">Uploaden</button>
+    <div class="wt-upload-knop">
+      <button type="submit" class="button default" id="wt-upload-start">Uploaden</button>
+      <div class="wt-voortgang" id="wt-voortgang" hidden><div class="wt-voortgang-balk"><span id="wt-voortgang-vulling"></span></div><span id="wt-voortgang-tekst"></span></div>
+    </div>
   </form>
 </div>
 <script>
@@ -34,6 +37,41 @@
   ['dragenter', 'dragover'].forEach(function (e) { drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.add('over'); }); });
   ['dragleave', 'drop'].forEach(function (e) { drop.addEventListener(e, function () { drop.classList.remove('over'); }); });
   drop.addEventListener('drop', function (ev) { ev.preventDefault(); input.files = ev.dataTransfer.files; toon(); });
+
+  // Uploaden met voortgangsbalk: bij grote video's zie je hoe ver het is in plaats van een hangende pagina.
+  var form = document.querySelector('form.wt-upload');
+  var knop = document.getElementById('wt-upload-start');
+  var vak = document.getElementById('wt-voortgang');
+  var vulling = document.getElementById('wt-voortgang-vulling');
+  var tekst = document.getElementById('wt-voortgang-tekst');
+  function mb(n) { return (n / 1048576).toFixed(n > 104857600 ? 0 : 1).replace('.', ',') + ' MB'; }
+  form.addEventListener('submit', function (ev) {
+    if (!window.FormData || !input.files.length) { return; }  // zonder bestanden: gewone foutmelding van de server
+    ev.preventDefault();
+    knop.disabled = true;
+    knop.textContent = 'Bezig met uploaden…';
+    vak.hidden = false;
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', form.action || window.location.href);
+    xhr.upload.onprogress = function (e) {
+      if (!e.lengthComputable) { return; }
+      var pct = Math.round(e.loaded / e.total * 100);
+      vulling.style.width = pct + '%';
+      tekst.textContent = pct < 100 ? pct + '% · ' + mb(e.loaded) + ' van ' + mb(e.total) : 'Verwerken…';
+    };
+    xhr.onload = function () {
+      // Het antwoord tonen: na een gelukte upload is dat Media of de slideshow (met de melding erbij),
+      // anders dit formulier met de foutmeldingen. Het webadres gaat mee, zodat verversen goed werkt.
+      if (xhr.responseURL && window.history.replaceState) { window.history.replaceState(null, '', xhr.responseURL); }
+      document.open(); document.write(xhr.responseText); document.close();
+    };
+    xhr.onerror = function () {
+      knop.disabled = false;
+      knop.textContent = 'Opnieuw proberen';
+      tekst.textContent = 'Uploaden mislukt: geen verbinding met de server.';
+    };
+    xhr.send(new FormData(form));
+  });
 })();
 </script>
 {% endblock %}

@@ -1,0 +1,7 @@
+{% extends "foutpagina.html" %}
+{% block titel %}Er ging iets mis{% endblock %}
+{% block kop %}Er ging iets mis{% endblock %}
+{% block tekst %}<p>Er ging iets mis op de server. Probeer het over een minuut opnieuw.</p>
+<p>Blijft het gebeuren? Geef aan techniek door wat je aan het doen was en hoe laat het was; dan is de fout terug te vinden.</p>
+<p><small>De schermen spelen gewoon door met wat ze al hadden.</small></p>{% endblock %}
+{% block knoppen %}<a class="knop" href="javascript:history.back()">Terug</a><a class="knop licht" href="/beheer/">Naar het beheer</a>{% endblock %}

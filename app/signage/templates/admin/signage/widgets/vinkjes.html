@@ -1,0 +1,3 @@
+{% if widget.optgroups %}<div class="wt-vinkjes"{% if widget.attrs.id %} id="{{ widget.attrs.id }}"{% endif %}>{% for group, options, index in widget.optgroups %}{% for option in options %}
+  <label{% if option.attrs.id %} for="{{ option.attrs.id }}"{% endif %}>{% include "django/forms/widgets/input.html" with widget=option %} {{ option.label }}</label>{% endfor %}{% endfor %}
+</div>{% else %}<p class="wt-vinkjes-leeg">{{ widget.leeg }}</p>{% endif %}

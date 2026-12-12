@@ -69,6 +69,10 @@ De server start na een herstart van de container of Proxmox vanzelf weer op.
 
 ## Dagelijks gebruik
 
+**De startpagina** van het beheer laat in één oogopslag zien of alles draait: knoppen voor *Nieuwe planning*,
+*Bestanden uploaden*, *Agenda* en *Schermen*, meldingen (scherm zonder verbinding, Yesplan-fout, planning die
+nergens staat of verlopen is), per scherm wat er nu op staat, en wat het laatst is gewijzigd.
+
 **Zo werkt het beheer** (menu links, van boven naar beneden):
 
 1. **Agenda**: wat staat wanneer op welk scherm, samen met de voorstellingen uit Yesplan.
@@ -76,11 +80,15 @@ De server start na een herstart van de container of Proxmox vanzelf weer op.
    Kies hier een slideshow, of één los onderdeel: dagoverzicht, sjabloon, webpagina, RSS, OV-info, afbeelding of video.
 3. **Slideshows**: een reeks dia's die na elkaar afspelen. Een dia is een bestand uit Media of een onderdeel uit
    Planning (bijv. het dagoverzicht). Volgorde: slepen aan ☰. Bekijken via *voorbeeld*, inplannen via *nog nergens: inplannen*.
+   De lijst laat per slideshow het aantal dia's en de speelduur zien.
 4. **Media**: alle afbeeldingen en video's. *Meerdere bestanden uploaden* kan ze meteen in een slideshow zetten;
-   bestaande bestanden aanvinken → actie *Toevoegen aan een slideshow*.
+   bestaande bestanden aanvinken → actie *Toevoegen aan een slideshow*. Filter rechts *Gebruik → Nergens gebruikt*
+   laat zien wat je kunt opruimen.
 5. **Sjablonen**: de huisstijl-opmaak voor bewegwijzering, mededelingen, menukaarten enz.
 
-Na opslaan staat het binnen een minuut op het scherm.
+Na opslaan staat het binnen een minuut op het scherm. Bovenaan verschijnt op welke schermen het komt, of een
+waarschuwing als het op geen enkel scherm komt. In de lijst *Planning* filter je rechts op status: *loopt nu*,
+*gepland*, *verlopen*, *uitgezet* of *op geen enkel scherm*.
 
 Tips voor bestanden:
 - Staand: 1080 × 1920 pixels. Liggend: 1920 × 1080.
@@ -125,6 +133,11 @@ gewone webpagina, vul dan `http://10.0.1.210/tizen/<schermcode>/` in: de server 
 Tizen-appje (.wgt) dat de player opent.
 
 Tip: geef het scherm een vast IP-adres (in de router/DHCP) en noteer het in beheer bij het scherm.
+
+**Haperingen zien**: het scherm meldt zelf wat er misgaat (een video die blijft hangen of niet wil starten, een
+bestand dat niet laadt, een tijd zonder verbinding, een herstart). Je ziet dat in beheer bij het scherm onder
+*Verbinding* (laatste twee weken), in de lijst Schermen (*N× gehaperd*) en op de startpagina. Het scherm speelt
+in al die gevallen gewoon door met het volgende onderdeel.
 
 ---
 
@@ -183,6 +196,7 @@ docker compose exec -T web tar -C /data -xzf - < backups/media-JJJJMMDD-UUMM.tar
 | Alles herstarten | `docker compose restart` |
 | Stoppen | `docker compose down` (data blijft bewaard) |
 | Wachtwoord vergeten | `docker compose exec web python manage.py changepassword <naam>` |
+| Geblokkeerd na te vaak een fout wachtwoord | een kwartier wachten, of `docker compose exec web python manage.py shell -c "from django.core.cache import cache; cache.clear()"` |
 | Extra beheerder | `docker compose exec web python manage.py createsuperuser` |
 
 ---
@@ -192,5 +206,7 @@ docker compose exec -T web tar -C /data -xzf - < backups/media-JJJJMMDD-UUMM.tar
 - Python 3.12, Django 5.2, PostgreSQL 16, gunicorn, nginx; alles in Docker Compose.
 - `app/signage/`: modellen, beheer (`admin.py`), Yesplan-koppeling (`yesplan.py`), player (`static/signage/player.js`).
 - Instellingen via `.env` (zie `.env.example`); `install.sh` maakt die aan.
-- Tests: `docker compose exec web python manage.py test signage`.
+- Tests: `docker compose exec web python manage.py test signage` (`tests.py` en `tests_beheer.py`).
+- Startpagina: `startpagina.py`; inlogrem (8 fouten = 15 minuten wachten): `inloggen.py`.
+- Meldingen van de schermen (parameter `meld` bij `/api/player/<code>/`, bewaard in de cache): `spelerlog.py`.
 - Lokaal zonder Docker: `pip install -r requirements.txt && cd app && python manage.py migrate && python manage.py seed_demo && DJANGO_DEBUG=1 python manage.py runserver` (gebruikt SQLite).

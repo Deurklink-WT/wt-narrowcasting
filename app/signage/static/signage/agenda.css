@@ -107,3 +107,13 @@
 }
 .chip input { margin: 0; }
 .chip.aan { background: #efe6f4; border-color: #691e7c; color: #4e1460; }
+
+/* Telefoon: lijstweergave, tekst mag teruglopen in plaats van de pagina breder te maken */
+#agenda .fc-list .ev-sub { white-space: normal; overflow: visible; }
+#agenda .fc-list-table { table-layout: auto; }
+#agenda .fc-list-event-title { white-space: normal; word-break: break-word; }
+#agenda .fc-list-event-time { white-space: nowrap; font-size: 13px; }
+@media (max-width: 699px) {
+  #agenda .fc-toolbar.fc-header-toolbar { flex-wrap: wrap; gap: 8px; }
+  #agenda .fc-toolbar.fc-footer-toolbar .fc-toolbar-title { font-size: 18px; }
+}

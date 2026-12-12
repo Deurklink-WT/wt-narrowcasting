@@ -14,7 +14,7 @@
   var POLL_MS = 20 * 1000;
   var OVERVIEW_POLL_MS = 2 * 60 * 1000;
   var OFFLINE_WARN_MS = 5 * 60 * 1000;
-  var OVERVIEW_PAGE_SECONDS = 12;
+  var OVERVIEW_MIN_SECONDS = 12;   // het dagoverzicht staat minstens zo lang in beeld
   var DAYS = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
   var MONTHS = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus',
     'september', 'oktober', 'november', 'december'];
@@ -33,7 +33,6 @@
     front: 0,
     current: null,
     timer: null,
-    pageTimer: null,
     clockTimer: null
   };
   if (state.playlist && state.playlist.server_time) { setServerTime(state.playlist.server_time, true); }
@@ -62,6 +61,37 @@
     xhr.onerror = xhr.ontimeout = function () { if (fail) { fail(0); } };
     xhr.send();
   }
+
+  /* ---------- meldingen naar het beheer ---------- */
+
+  // Wat er op het scherm misgaat, gaat mee met de volgende vraag om de afspeellijst
+  // (zichtbaar in het beheer bij het scherm). Maximaal 10 tegelijk, dubbele achter elkaar tellen we op.
+  var meldingen = [];
+  function meld(tekst, soort) {
+    tekst = String(tekst).substring(0, 150);
+    var laatste = meldingen[meldingen.length - 1];
+    if (laatste && laatste.m === tekst) { return; }
+    meldingen.push({ s: soort || 'fout', m: tekst });
+    if (meldingen.length > 10) { meldingen.shift(); }
+  }
+  function naam(item) { return item && item.title ? '\u2018' + item.title + '\u2019' : 'een item'; }
+  window.onerror = function (msg, bron, regel) {
+    meld('Scriptfout: ' + msg + (regel ? ' (regel ' + regel + ')' : ''));
+  };
+  // Eigen kleine vraag (alleen als er iets te melden is), los van het ophalen van de afspeellijst.
+  function stuurMeldingen() {
+    if (!meldingen.length || !cfg.screen.key || cfg.preview) { return; }
+    var mee = meldingen.slice(0);
+    var url = cfg.api + (cfg.api.indexOf('?') < 0 ? '?' : '&') + 'alleen=melden&meld=' +
+      encodeURIComponent(JSON.stringify(mee));
+    getJSON(url, function () {
+      // Verstuurd: uit de wachtrij (wat er intussen bij kwam blijft staan).
+      meldingen.splice(0, Math.min(mee.length, meldingen.length));
+    });
+  }
+  meld('Speler gestart', 'info');
+  setTimeout(stuurMeldingen, 5000);
+  setInterval(stuurMeldingen, POLL_MS);
 
   /* ---------- tijd ---------- */
 
@@ -154,6 +184,22 @@
     img.src = item.src;
   }
 
+  // Video die blijft hangen (netwerk weg, kapot stuk in het bestand): na 20 s zonder voortgang door.
+  var VIDEO_HAPERT_MS = 20000;
+  function bewaakVideo(v, onEnded, item) {
+    var laatsteTijd = -1, sinds = Date.now();
+    v.addEventListener('error', function () { meld('Video ' + naam(item) + ' gaf een fout tijdens het afspelen'); });
+    var t = setInterval(function () {
+      if (!v.isConnected || v.ended) { clearInterval(t); return; }
+      if (v.currentTime !== laatsteTijd) { laatsteTijd = v.currentTime; sinds = Date.now(); return; }
+      if (Date.now() - sinds > VIDEO_HAPERT_MS) {
+        clearInterval(t);
+        meld('Video ' + naam(item) + ' bleef hangen en is overgeslagen');
+        onEnded();
+      }
+    }, 2000);
+  }
+
   function renderVideo(item, done, onEnded, single) {
     var v = el('video', 'full');
     v.muted = true;
@@ -163,6 +209,9 @@
     v.setAttribute('muted', '');
     v.preload = 'auto';
     var started = false;
+    // Haperen of niet willen starten: door naar het volgende item. Is dit het enige item, dan dezelfde
+    // video opnieuw opbouwen (anders blijft een vastgelopen beeld staan).
+    function opnieuw() { if (single) { state.current = null; } onEnded(); }
     // Vangnet: laadt de video niet binnen 15 seconden, dan overslaan (anders blijft het scherm hangen).
     var waakhond = setTimeout(function () { if (!started) { started = true; done(null); } }, 15000);
     v.oncanplay = function () {
@@ -170,7 +219,20 @@
       started = true;
       clearTimeout(waakhond);
       var p = v.play();
-      if (p && p.catch) { p.catch(function () { /* autoplay geweigerd */ }); }
+      if (p && p.catch) {
+        // Autoplay geweigerd: nog één keer proberen, anders door naar het volgende item (geen stilstaand beeld).
+        p.catch(function () {
+          setTimeout(function () {
+            var p2 = v.play();
+            if (p2 && p2.catch) {
+              p2.catch(function () {
+                if (v.isConnected) { meld('Video ' + naam(item) + ' wilde niet starten (afspelen geweigerd)'); opnieuw(); }
+              });
+            }
+          }, 1000);
+        });
+      }
+      bewaakVideo(v, opnieuw, item);
       done(v);
     };
     v.onerror = function () { clearTimeout(waakhond); if (!started) { started = true; done(null); } else { onEnded(); } };
@@ -400,10 +462,6 @@
   // Alle activiteiten van vandaag op één scherm; past het niet, dan wordt de lijst kleiner (zie fitOverview).
   var OVERVIEW_MIN_SCALE = 0.5;
 
-  function overviewPages(events) {
-    return [events];
-  }
-
   function fitOverview(list, inner, events, render) {
     function measure() {
       function apply(f) {
@@ -463,26 +521,22 @@
     var footTitle = el('span', 'ov-foot-title');
     footTitle.appendChild(el('b', null, data.title || 'Vandaag in huis'));
     var footDate = el('span', 'ov-foot-date', dateEl.textContent);  // rechts uitgelijnd
-    var footLeft = el('span');
-    var footRight = el('span');
-    foot.appendChild(footTitle); foot.appendChild(footLeft); foot.appendChild(footRight); foot.appendChild(footDate);
+    var footLeft = el('span', 'ov-foot-note');  // 'Laatst bekende gegevens' bij een Yesplan-storing
+    foot.appendChild(footTitle); foot.appendChild(footLeft); foot.appendChild(footDate);
     var bar = el('div', 'wt-bar'); bar.appendChild(foot);
     root.appendChild(bar);
     if (data.error) { footLeft.textContent = 'Laatst bekende gegevens'; }
 
-    var pages = overviewPages(data.events || []);
-    var page = 0;
     var inner = el('div', 'ov-inner');
     list.appendChild(inner);
-    function showPage() {
-      renderEvents(pages[page]);
-      footRight.textContent = pages.length > 1 ? (page + 1) + ' / ' + pages.length : '';
+    function showList(events) {
+      renderEvents(events);
       // Meten kan pas als de pagina op het scherm staat (en de letters geladen zijn): een paar keer proberen.
       // Tot de eerste meting onzichtbaar, zodat je de lijst niet ziet verspringen.
       inner.style.visibility = 'hidden';
       [0, 50, 400, 1500].forEach(function (ms) {
         setTimeout(function () {
-          if (list.isConnected) { fitOverview(list, inner, pages[page], renderEvents); }
+          if (list.isConnected) { fitOverview(list, inner, events, renderEvents); }
           if (list.isConnected || ms === 1500) { inner.style.visibility = ''; }
         }, ms);
       });
@@ -518,7 +572,9 @@
     function renderEvents(events) {
       inner.innerHTML = '';
       if (!events.length) {
-        inner.appendChild(el('div', 'ov-empty', 'Vandaag geen voorstellingen.'));
+        // Bij een storing zonder bewaarde gegevens niet doen alsof er niets is.
+        var fout = (state.overview || data).error;
+        inner.appendChild(el('div', 'ov-empty', fout ? 'Het dagoverzicht is even niet beschikbaar.' : 'Vandaag geen voorstellingen.'));
       }
       var now = nowMs();
       events.forEach(function (e) {
@@ -557,14 +613,9 @@
         inner.appendChild(row);
       });
     }
-    showPage();
-    clearInterval(state.pageTimer);
-    if (pages.length > 1) {
-      state.pageTimer = setInterval(function () { page = (page + 1) % pages.length; showPage(); }, OVERVIEW_PAGE_SECONDS * 1000);
-    }
+    showList(data.events || []);
     clearInterval(state.clockTimer);
     state.clockTimer = setInterval(function () { clock.textContent = hhmm(theaterNow()); }, 5000);
-    root._pages = pages.length;
 
     // Verversen zonder knipperen: hetzelfde overzicht blijft staan en wordt alleen bijgewerkt als er
     // echt iets veranderd is (nieuwe gegevens, of een activiteit die begint/eindigt).
@@ -585,11 +636,9 @@
       if (st === lastStand) { return; }
       lastStand = st;
       footLeft.textContent = nieuw.error ? 'Laatst bekende gegevens' : '';
-      pages = overviewPages(evs);
-      page = 0;
       // In één keer opbouwen en op maat maken; de browser tekent pas daarna, dus geen tussenstap te zien.
-      renderEvents(pages[0]);
-      fitOverview(list, inner, pages[0], renderEvents);
+      renderEvents(evs);
+      fitOverview(list, inner, evs, renderEvents);
     };
     done(root);
   }
@@ -609,7 +658,6 @@
     }
     // Het dagoverzicht ververst zichzelf; die functies doorgeven aan de buitenste laag.
     if (node._update) { wrap._update = node._update; }
-    if (node._pages) { wrap._pages = node._pages; }
     return wrap;
   }
 
@@ -637,8 +685,15 @@
 
   function schedule(ms) {
     clearTimeout(state.timer);
-    state.timer = setTimeout(next, Math.max(3000, ms));
+    ms = Math.max(3000, ms);
+    verwachtBinnen(ms);
+    state.timer = setTimeout(next, ms);
   }
+
+  // Zelfherstel: loopt de afspeellus door een onverwachte fout vast, dan start de bewaker hem opnieuw.
+  var SPEELRUIMTE_MS = 2 * 60 * 1000;
+  function verwachtBinnen(ms) { state.verwachtTot = Date.now() + ms + SPEELRUIMTE_MS; }
+  verwachtBinnen(0);
 
   function sameItem(a, b) { return a && b && a.id === b.id && a.modified === b.modified; }
 
@@ -675,7 +730,11 @@
     function done(node) {
       if (rendered) { return; }
       rendered = true;
-      if (!node) { finished = true; return schedule(3000); }  // kapot bestand: overslaan
+      if (!node) {  // kapot of onbereikbaar bestand: overslaan
+        finished = true;
+        meld(naam(item) + ' kon niet worden getoond (bestand laadt niet) en is overgeslagen');
+        return schedule(3000);
+      }
       if (item.overlay) { node = metOverlay(node, item.overlay); }
       // Hard: direct wisselen zonder overvloeien (instelling 'overgang' van de slideshow).
       show(node, sameItem(item, state.current) || item.transition === 'hard');
@@ -686,14 +745,14 @@
         if (!item.duration) { secs = 30 * 60; }  // vangnet; normaal stopt hij bij 'ended'
       }
       if (item.kind === 'dayoverview') {
-        secs = Math.max(secs, (node._pages || 1) * OVERVIEW_PAGE_SECONDS);
+        secs = Math.max(secs, OVERVIEW_MIN_SECONDS);
         if (single) { secs = 60; }
       }
       clearTimeout(state.timer);
+      verwachtBinnen(secs * 1000);
       state.timer = setTimeout(advance, secs * 1000);
     }
 
-    if (item.kind !== 'dayoverview') { clearInterval(state.pageTimer); }
     if (item.kind !== 'dayoverview' && item.kind !== 'rss' && item.kind !== 'ov') { clearInterval(state.clockTimer); }
     try {
       if (item.kind === 'image') { renderImage(item, done); }
@@ -705,10 +764,13 @@
       else if (item.kind === 'ov') { renderOv(item, done); }
       else { schedule(3000); }
     } catch (e) {
+      meld('Fout bij ' + naam(item) + ': ' + (e && e.message ? e.message : e));
       schedule(5000);
     }
     // Als een bestand blijft hangen met laden: na 30 s door.
-    setTimeout(function () { if (!rendered) { rendered = true; advance(); } }, 30000);
+    setTimeout(function () {
+      if (!rendered) { rendered = true; meld(naam(item) + ' laadde niet binnen 30 seconden'); advance(); }
+    }, 30000);
   }
 
   /* ---------- verversen ---------- */
@@ -728,7 +790,11 @@
   }
 
   function markOnline(ok) {
-    if (ok) { state.lastOk = Date.now(); }
+    if (ok) {
+      var weg = state.lastOk ? Date.now() - state.lastOk : 0;
+      if (weg > 3 * POLL_MS) { meld('Had ' + Math.round(weg / 60000) + ' min geen verbinding met de server (speelde door uit het geheugen)'); }
+      state.lastOk = Date.now();
+    }
     offlineDot.className = (Date.now() - state.lastOk > OFFLINE_WARN_MS) ? 'show' : '';
   }
 
@@ -935,9 +1001,15 @@
   setInterval(refreshOverview, OVERVIEW_POLL_MS);
   // Even wachten op de eerste playlist; zonder server start hij met de bewaarde versie.
   setTimeout(function () { refreshOverview(); next(); }, 1500);
-  // Elke nacht om ~05:00 de pagina vers laden (geheugen van de schermbrowser schoon houden).
+  // Elke nacht om ~05:00 de pagina vers laden (geheugen van de schermbrowser schoon houden). Alleen als de
+  // server net nog antwoordde: anders zou het scherm een foutpagina tonen in plaats van door te spelen.
   setInterval(function () {
     var t = theaterNow();
-    if (t.getUTCHours() === 5 && t.getUTCMinutes() === 0) { window.location.reload(); }
+    if (t.getUTCHours() === 5 && t.getUTCMinutes() === 0 && Date.now() - state.lastOk < 2 * POLL_MS) {
+      window.location.reload();
+    }
   }, 60000);
+  setInterval(function () {
+    if (Date.now() > state.verwachtTot) { next(); }
+  }, 30000);
 })();

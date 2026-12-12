@@ -1,0 +1,17 @@
+{% extends "admin/change_list.html" %}
+{% comment %}Gemeenschappelijk voor alle lijsten van Narrowcasting: een lege lijst krijgt uitleg en een knop.{% endcomment %}
+{% block result_list %}
+{% if wt_leeg and not cl.full_result_count %}
+<div class="wt-leeg">
+  <h2>{{ wt_leeg.titel }}</h2>
+  <p>{{ wt_leeg.tekst }}</p>
+  {% if wt_leeg.url %}<a class="button" href="{{ wt_leeg.url }}">{{ wt_leeg.knop }}</a>{% endif %}
+</div>
+{% elif not cl.result_count %}
+<div class="wt-leeg">
+  <h2>Niets gevonden</h2>
+  <p>Er is niets dat bij je zoekwoord of filter past.</p>
+  <a class="button" href="?">Alles tonen</a>
+</div>
+{% else %}{{ block.super }}{% endif %}
+{% endblock %}

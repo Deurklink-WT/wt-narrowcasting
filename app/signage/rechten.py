@@ -10,6 +10,7 @@ from django.contrib.auth.models import Group, Permission, User
 from django.db.models import Count, Q
 from django.utils.html import format_html, format_html_join
 
+from .admin import NetteTitels, Vinkjes
 from .models import ScreenGroup
 
 # Onderdelen van het beheer zoals ze in het menu staan, met de tabellen (modellen) die erbij horen.
@@ -105,11 +106,11 @@ class GroepForm(forms.ModelForm):
     )
     schermgroepen = forms.ModelMultipleChoiceField(
         label="Anders alleen op deze schermgroepen", required=False, queryset=ScreenGroup.objects.order_by("name"),
-        widget=forms.CheckboxSelectMultiple,
+        widget=Vinkjes(leeg="Nog geen schermgroepen."),
     )
     leden = forms.ModelMultipleChoiceField(
         label="Gebruikers in deze groep", required=False, queryset=User.objects.filter(is_active=True).order_by("username"),
-        widget=forms.CheckboxSelectMultiple,
+        widget=Vinkjes(leeg="Nog geen gebruikers."),
     )
 
     class Meta:
@@ -149,7 +150,7 @@ admin.site.unregister(Group)
 
 
 @admin.register(Group)
-class GroepAdmin(admin.ModelAdmin):
+class GroepAdmin(NetteTitels, admin.ModelAdmin):
     form = GroepForm
     list_display = ["name", "aantal_leden", "onderdelen"]
     search_fields = ["name"]
@@ -199,7 +200,7 @@ admin.site.unregister(User)
 
 
 @admin.register(User)
-class GebruikerAdmin(auth_admin.UserAdmin):
+class GebruikerAdmin(NetteTitels, auth_admin.UserAdmin):
     """Zoals het standaardscherm, maar wie zelf geen superuser is (bijv. Techniek) kan zichzelf of een ander
     geen superuser maken, geen losse rechten geven en geen superuser-account wijzigen. Rechten gaan via de groepen."""
 

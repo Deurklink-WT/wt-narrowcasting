@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.widgets import RelatedFieldWidgetWrapper
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count
 from django.http import HttpResponseRedirect
@@ -13,6 +14,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import escape, escapejs, format_html, format_html_join
 from django.utils.safestring import mark_safe
+from django.utils.text import capfirst
 
 from .models import WEEKDAY_CHOICES, ContentItem, Dia, MediaCategorie, MediaFile, MediaMap, Slideshow, OVSettings, RSSFeed, Screen, Sjabloon, ScreenGroup, WegwijsRegel, YesplanSettings, YesplanZaal
 
@@ -37,11 +39,17 @@ def _netwerk_adressen():
 
 
 
+def voorbeeld_links(url):
+    """'staand · liggend': het voorbeeld in een nieuw tabblad, in beide standen."""
+    return format_html('<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
+                       '<a href="{0}?orientation=landscape" target="_blank">liggend</a>', url)
+
+
 def _aantal_link(n, pk, param):
     if not n:
         return "–"
     url = reverse("admin:signage_contentitem_changelist") + f"?{param}={pk}"
-    return format_html('<a href="{}">{} {}</a>', url, n, "inhoud" if n == 1 else "inhouden")
+    return format_html('<a href="{}">{} {}</a>', url, n, "planning" if n == 1 else "planningen")
 
 
 def can_manage_all(user):
@@ -62,8 +70,96 @@ PLACEHOLDERS = {
 }
 
 
-class Strak(admin.ModelAdmin):
-    """Basis voor alle beheerschermen: geen uitlegteksten onder de velden, korte hints in het veld zelf."""
+class Vinkjes(forms.CheckboxSelectMultiple):
+    """Vinkjes in plaats van de twee keuzelijsten met pijltjes: zien wat gekozen is en met één klik wijzigen.
+    Zonder keuzes staat er een korte uitleg in plaats van een lege plek."""
+
+    template_name = "admin/signage/widgets/vinkjes.html"
+
+    def __init__(self, *args, leeg="Er is nog niets om uit te kiezen.", **kwargs):
+        super().__init__(*args, **kwargs)
+        self.leeg = leeg
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        context["widget"]["leeg"] = self.leeg
+        return context
+
+
+LEEG_KEUZE = {
+    "zalen": "Nog geen zalen. Haal ze op bij Yesplan › Yesplan-zalen.",
+    "groups": "Nog geen schermgroepen. Maak er een bij Schermgroepen.",
+    "screens": "Nog geen schermen.",
+    "editor_groups": "Nog geen afdelingen. Maak ze bij Gebruikers en groepen › Groepen.",
+    "categorieen": "Nog geen categorieën. Je maakt ze bij Media › Categorieën.",
+}
+
+
+class NetteTitels:
+    """Paginatitels in gewone taal: 'Planning' in plaats van 'Selecteer planning om te wijzigen', en
+    'Scherm wijzigen' met hoofdletter. Ook minder knoppen onderaan: 'Opslaan en nieuwe toevoegen' is weg."""
+
+    # Uitleg als de lijst nog helemaal leeg is: (titel, tekst, knoptekst). Leeg = de standaardlijst.
+    leeg = None
+
+    def changelist_view(self, request, extra_context=None):
+        titel = capfirst(self.model._meta.verbose_name_plural)
+        extra = {"title": titel}
+        if self.leeg:
+            kop, tekst, knop = self.leeg
+            opts = self.model._meta
+            naam = getattr(self, "leeg_url", None) or f"admin:{opts.app_label}_{opts.model_name}_add"
+            url = reverse(naam) if self.has_add_permission(request) else ""
+            extra["wt_leeg"] = {"titel": kop, "tekst": tekst, "knop": knop, "url": url}
+        return super().changelist_view(request, {**extra, **(extra_context or {})})
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        naam = capfirst(self.model._meta.verbose_name)
+        if object_id is None:
+            titel = f"{naam} toevoegen"
+        elif self.has_change_permission(request):
+            titel = f"{naam} wijzigen"
+        else:
+            titel = f"{naam} bekijken"
+        extra = {"title": titel, "show_save_and_add_another": False, **(extra_context or {})}
+        return super().changeform_view(request, object_id, form_url, extra)
+
+
+def _alleen_plusje(field):
+    """Naast een keuzelijst alleen het plusje laten staan (zie Strak)."""
+    if field is not None and isinstance(field.widget, RelatedFieldWidgetWrapper):
+        field.widget.can_change_related = False
+        field.widget.can_delete_related = False
+        field.widget.can_view_related = False
+        if isinstance(field.widget.widget, Vinkjes):
+            field.widget.can_add_related = False  # het plusje werkt alleen bij een keuzelijst
+    return field
+
+
+class Strak(NetteTitels, admin.ModelAdmin):
+    """Basis voor alle beheerschermen: geen uitlegteksten onder de velden, korte hints in het veld zelf,
+    vinkjes voor keuzes uit meerdere, en naast keuzelijsten alleen het plusje (geen potlood, kruis of oog:
+    met het kruis kon je per ongeluk een mediabestand of schermgroep zelf verwijderen)."""
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        field = _alleen_plusje(super().formfield_for_dbfield(db_field, request, **kwargs))
+        if field is None:
+            return field
+        w = field.widget
+        # Tijden als 19:30 in plaats van 19:30:00
+        if isinstance(w, forms.SplitDateTimeWidget):
+            w.widgets[1].format = "%H:%M"
+        elif isinstance(w, forms.TimeInput):
+            w.format = "%H:%M"
+        # Lijstjes (één per regel) niet tien regels hoog
+        if isinstance(w, forms.Textarea):
+            w.attrs["rows"] = 4
+        return field
+
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        if "widget" not in kwargs and db_field.name not in self.filter_horizontal:
+            kwargs["widget"] = Vinkjes(leeg=LEEG_KEUZE.get(db_field.name, "Er is nog niets om uit te kiezen."))
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
 
     def get_form(self, request, obj=None, **kwargs):
         form = super().get_form(request, obj, **kwargs)
@@ -95,6 +191,7 @@ class ZaalKeuzeMixin:
 
 @admin.register(YesplanZaal)
 class YesplanZaalAdmin(Strak):
+    leeg = ("Nog geen zalen", "Haal de zalen op uit Yesplan met de knop rechtsboven. Vul eerst het Yesplan-adres en de API-sleutel in bij Yesplan-instellingen.", "")
     list_display = ["volgorde", "display_name", "code", "description", "is_active", "gebruikt_op"]
     list_display_links = ["code"]
     list_editable = ["volgorde", "display_name", "is_active"]
@@ -123,18 +220,22 @@ class YesplanZaalAdmin(Strak):
     def ophalen(self, request):
         from . import yesplan
 
+        terug = HttpResponseRedirect(reverse("admin:signage_yesplanzaal_changelist"))
+        if request.method != "POST" or not self.has_change_permission(request):
+            self.message_user(request, "Je mag de zalen niet ophalen.", messages.ERROR)
+            return terug
         try:
             new, total = yesplan.sync_zalen()
             self.message_user(request, f"{total} zalen opgehaald uit Yesplan, waarvan {new} nieuw.", messages.SUCCESS)
         except yesplan.YesplanError as exc:
             self.message_user(request, str(exc), messages.ERROR)
-        return HttpResponseRedirect(reverse("admin:signage_yesplanzaal_changelist"))
+        return terug
 
 
 @admin.register(ScreenGroup)
 class ScreenGroupAdmin(ZaalKeuzeMixin, Strak):
+    leeg = ("Nog geen schermgroepen", "Groepeer schermen per plek of functie, bijvoorbeeld Foyer, Horeca of Artiesteningang. Je plant dan op de groep in plaats van per scherm.", "Schermgroep maken")
     list_display = ["name", "description", "screen_count", "agenda"]
-    filter_horizontal = ["editor_groups", "zalen"]
     search_fields = ["name"]
 
     def get_queryset(self, request):
@@ -152,17 +253,19 @@ class ScreenGroupAdmin(ZaalKeuzeMixin, Strak):
 
 @admin.register(Screen)
 class ScreenAdmin(ZaalKeuzeMixin, Strak):
+    leeg = ("Nog geen schermen", "Voeg een scherm toe, of zoek de Samsung-schermen op het netwerk met de knop rechtsboven.", "Scherm toevoegen")
     list_display = ["name", "locatie", "stand", "agenda", "verbinding", "bediening"]
-    filter_horizontal = ["zalen"]
     list_filter = ["group", "location", "orientation", "is_active"]
     search_fields = ["name", "location", "key"]
-    readonly_fields = ["player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note"]
+    readonly_fields = ["player_url", "verbinding_detail", "power_note"]
     actions = ["reload_players", "testbeeld", "testbeeld_uit", "zet_aan", "zet_uit", "herstart"]
     fieldsets = [
         (None, {"fields": ["name", "location", "group", "orientation", "rotation", "is_active"]}),
         ("Agenda", {"fields": ["zalen"]}),
-        ("Schermpagina", {"fields": ["key", "player_url", "status", "last_seen", "last_ip", "last_user_agent"]}),
-        ("Apparaat", {"fields": ["model", "ip_address", "mdc_pin", "mdc_id", "auto_power", "brightness", "power_note", "notes"]}),
+        ("Schermpagina", {"fields": ["key", "player_url", "verbinding_detail"]}),
+        ("Apparaat", {"fields": ["model", "ip_address", "auto_power", "brightness", "power_note", "notes"]}),
+        ("MDC (alleen als het scherm een eigen pincode of ID heeft)", {
+            "fields": ["mdc_pin", "mdc_id"], "classes": ["collapse"]}),
     ]
 
     def get_queryset(self, request):
@@ -217,7 +320,7 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
         fs = super().get_fieldsets(request, obj)
         if obj:
             return fs
-        leeg = {"player_url", "status", "last_seen", "last_ip", "last_user_agent", "power_note"}
+        leeg = {"player_url", "verbinding_detail", "power_note"}
         return [(n, {**o, "fields": [f for f in o["fields"] if f not in leeg]}) for n, o in fs]
 
     @admin.display(description="locatie · groep", ordering="location")
@@ -247,11 +350,41 @@ class ScreenAdmin(ZaalKeuzeMixin, Strak):
             return format_html('<span style="color:#888">nog nooit verbonden</span>')
         return format_html('<b style="color:#c62828">● geen verbinding</b>')
 
+    @admin.display(description="verbinding")
+    def verbinding_detail(self, obj):
+        """Status, laatst gezien, IP-adres en browser in één regel in plaats van vier losse rijen."""
+        if not obj.pk:
+            return "-"
+        if not obj.last_seen:
+            return format_html('{}<br><small>Open het webadres hierboven op het scherm.</small>', self.status(obj))
+        delen = ["laatst gezien " + timezone.localtime(obj.last_seen).strftime("%d-%m-%Y %H:%M")]
+        if obj.last_ip:
+            delen.append(f"vanaf {obj.last_ip}")
+        return format_html('{} · {}<br><small class="wt-klein">{}</small>{}', self.status(obj), ", ".join(delen),
+                           obj.last_user_agent or "", self._speler_meldingen(obj))
+
+    def _speler_meldingen(self, obj):
+        """Wat het scherm zelf meldde (video hing, bestand laadde niet, herstart), nieuwste eerst."""
+        from . import spelerlog
+
+        lijst = spelerlog.lees(obj.pk)[:12]
+        if not lijst:
+            return format_html('<p class="wt-spelerlog-leeg">Het scherm heeft de afgelopen twee weken niets gemeld.</p>')
+        regels = format_html_join(
+            "", '<li class="{}"><time>{}</time> {}{}</li>',
+            ((m["soort"], timezone.localtime(m["tijd"]).strftime("%d-%m %H:%M"), m["tekst"],
+              f" ({m['aantal']}×)" if m["aantal"] > 1 else "") for m in lijst))
+        return format_html('<div class="wt-spelerlog"><b>Gemeld door het scherm</b><ul>{}</ul></div>', regels)
+
     @admin.display(description="verbinding", ordering="last_seen")
     def verbinding(self, obj):
+        from . import spelerlog
+
         gezien = timezone.localtime(obj.last_seen).strftime("%d-%m %H:%M") if obj.last_seen else ""
-        return format_html('{}<br><small title="{}">{}</small> · <a href="{}" target="_blank">openen</a>',
-                           self.status(obj), obj.last_ip or "", gezien, reverse("player_kort", args=[obj.key]))
+        n = spelerlog.fouten_recent([obj.pk]).get(obj.pk)
+        hapert = format_html('<br><small class="wt-hapert-klein">{}× gehaperd (24 u)</small>', n) if n else ""
+        return format_html('{}<br><small title="{}">{}</small> · <a href="{}" target="_blank">openen</a>{}',
+                           self.status(obj), obj.last_ip or "", gezien, reverse("player_kort", args=[obj.key]), hapert)
 
     @admin.display(description="webadres (URL Launcher)")
     def player_url(self, obj):
@@ -452,7 +585,7 @@ def tijdvak(show):
 
 class ContentItemForm(forms.ModelForm):
     weekdays = forms.MultipleChoiceField(
-        label="dagen",
+        label="Dagen",
         choices=WEEKDAY_CHOICES,
         widget=forms.CheckboxSelectMultiple,
         required=False,
@@ -464,7 +597,7 @@ class ContentItemForm(forms.ModelForm):
         fields = "__all__"
 
     voorstelling = forms.ChoiceField(
-        label="voorstelling uit Yesplan", required=False,
+        label="Voorstelling uit Yesplan", required=False,
     )
 
     def __init__(self, *args, **kwargs):
@@ -559,17 +692,69 @@ class ContentItemForm(forms.ModelForm):
         return data
 
 
+KORTE_SOORT = {
+    ContentItem.KIND_SLIDESHOW: "Slideshow",
+    ContentItem.KIND_IMAGE: "Afbeelding",
+    ContentItem.KIND_VIDEO: "Video",
+    ContentItem.KIND_WEBPAGE: "Webpagina",
+    ContentItem.KIND_TEMPLATE: "Sjabloon",
+    ContentItem.KIND_DAYOVERVIEW: "Dagoverzicht",
+    ContentItem.KIND_RSS: "Nieuws (RSS)",
+    ContentItem.KIND_OV: "OV-info",
+}
+
+
+class SoortFilter(admin.SimpleListFilter):
+    title = "soort"
+    parameter_name = "kind"
+
+    def lookups(self, request, model_admin):
+        return [(k, KORTE_SOORT.get(k, label)) for k, label in ContentItem.KIND_CHOICES]
+
+    def queryset(self, request, queryset):
+        return queryset.filter(kind=self.value()) if self.value() else queryset
+
+
+class StatusFilter(admin.SimpleListFilter):
+    """Snel zien wat nu loopt, wat nog komt, wat verlopen is en wat nergens staat."""
+
+    title = "status"
+    parameter_name = "status"
+
+    def lookups(self, request, model_admin):
+        return [("loopt", "Loopt nu"), ("gepland", "Gepland (begint later)"), ("verlopen", "Verlopen"),
+                ("uit", "Uitgezet"), ("nergens", "Op geen enkel scherm")]
+
+    def queryset(self, request, queryset):
+        from django.db.models import Q
+
+        nu = timezone.now()
+        aan = queryset.filter(is_active=True)
+        v = self.value()
+        if v == "loopt":
+            return aan.filter(Q(start__isnull=True) | Q(start__lte=nu)).filter(Q(end__isnull=True) | Q(end__gte=nu))
+        if v == "gepland":
+            return aan.filter(start__gt=nu)
+        if v == "verlopen":
+            return aan.filter(end__lt=nu)
+        if v == "uit":
+            return queryset.filter(is_active=False)
+        if v == "nergens":
+            return aan.filter(groups=None, screens=None)
+        return queryset
+
+
 @admin.register(ContentItem)
 class ContentItemAdmin(Strak):
+    leeg = ("Nog niets gepland", "Met een planning zet je iets op een scherm: een foto, video, slideshow, sjabloon of het dagoverzicht uit Yesplan. Je kiest waar (schermgroep) en wanneer.", "Eerste planning maken")
     form = ContentItemForm
     autocomplete_fields = ["media"]
-    list_display = ["thumb", "title", "kind", "status_badge", "planning", "target", "order", "is_active"]
+    list_display = ["thumb", "title", "soort", "status_badge", "planning", "target", "order", "is_active"]
     list_display_links = ["thumb", "title"]
     list_editable = ["order", "is_active"]
-    list_filter = ["kind", "is_active", "groups"]
+    list_filter = [StatusFilter, SoortFilter, "groups"]
     search_fields = ["title", "heading"]
-    filter_horizontal = ["groups", "screens"]
-    readonly_fields = ["preview_links", "created_by", "created", "modified"]
+    readonly_fields = ["preview_links", "gemaakt_door", "created", "modified"]
     actions = ["duplicate"]
     fieldsets = [
         (None, {"fields": ["title", "kind", "is_active", "preview_links"]}),
@@ -580,7 +765,7 @@ class ContentItemAdmin(Strak):
         ),
         ("Waar", {"fields": ["groups", "screens"]}),
         ("Wanneer", {"fields": ["start", "end", "weekdays", "time_from", "time_to", "order"]}),
-        ("Gegevens", {"fields": ["created_by", "created", "modified"], "classes": ["collapse"]}),
+        ("Gegevens", {"fields": ["gemaakt_door", "created", "modified"], "classes": ["collapse"]}),
     ]
 
     class Media:
@@ -591,15 +776,23 @@ class ContentItemAdmin(Strak):
     def thumb(self, obj):
         src = obj.source_file()
         if src and obj.kind in (ContentItem.KIND_IMAGE, ContentItem.KIND_TEMPLATE):
-            return format_html('<img src="{}" style="height:48px;max-width:80px;object-fit:cover">', src.url)
-        icons = {"video": "🎬", "webpage": "🌐", "dayoverview": "📅", "template": "🟪", "rss": "📰", "ov": "🚆"}
-        return icons.get(obj.kind, "")
+            return format_html('<img src="{}" class="wt-thumb" loading="lazy" alt="">', src.url)
+        icons = {"video": "🎬", "webpage": "🌐", "dayoverview": "📅", "template": "🟪", "rss": "📰", "ov": "🚆",
+                 "slideshow": "🎞️", "image": "🖼️"}
+        return format_html('<span class="wt-thumb-ico">{}</span>', icons.get(obj.kind, ""))
+
+    @admin.display(description="soort", ordering="kind")
+    def soort(self, obj):
+        if obj.kind == ContentItem.KIND_SLIDESHOW and obj.slideshow_id:
+            return format_html('Slideshow<br><small class="wt-klein">{}</small>', obj.slideshow.name)
+        if obj.kind == ContentItem.KIND_TEMPLATE and obj.sjabloon_id:
+            return format_html('Sjabloon<br><small class="wt-klein">{}</small>', obj.sjabloon.name)
+        return KORTE_SOORT.get(obj.kind, obj.get_kind_display())
 
     @admin.display(description="status")
     def status_badge(self, obj):
-        colors = {"loopt": "#1a7f37", "gepland": "#b26a00", "verlopen": "#888", "uit": "#888"}
         s = obj.status_text()
-        return format_html('<b style="color:{}">{}</b>', colors[s], s)
+        return format_html('<span class="wt-label wt-label-{}">{}</span>', s, s)
 
     @admin.display(description="planning")
     def planning(self, obj):
@@ -621,26 +814,26 @@ class ContentItemAdmin(Strak):
     @admin.display(description="op")
     def target(self, obj):
         names = [g.name for g in obj.groups.all()] + [s.name for s in obj.screens.all()]
-        return ", ".join(names) or format_html('<span style="color:#c62828">nergens</span>')
+        return ", ".join(names) or format_html('<span class="wt-label wt-label-fout">nergens</span>')
 
     @admin.display(description="voorbeeld")
     def preview_links(self, obj):
-        url = reverse("preview", args=[obj.pk])
-        return format_html(
-            '<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
-            '<a href="{0}?orientation=landscape" target="_blank">liggend</a>',
-            url,
-        )
+        return voorbeeld_links(reverse("preview", args=[obj.pk]))
+
+    @admin.display(description="gemaakt door")
+    def gemaakt_door(self, obj):
+        return _naam(obj.created_by)
 
     # ---- rechten per afdeling ----
     def get_queryset(self, request):
-        qs = super().get_queryset(request).select_related("media", "sjabloon__media").prefetch_related("groups", "screens")
+        qs = super().get_queryset(request).select_related("media", "sjabloon__media", "slideshow").prefetch_related(
+            "groups", "screens")
         if can_manage_all(request.user):
             return qs
         return qs.filter(groups__in=allowed_groups(request.user)).distinct()
 
     def get_fieldsets(self, request, obj=None):
-        weg = set() if obj else {"preview_links", "created_by", "created", "modified"}
+        weg = set() if obj else {"preview_links", "gemaakt_door", "created", "modified"}
         if not can_manage_all(request.user):
             weg.add("screens")
         out = []
@@ -670,6 +863,29 @@ class ContentItemAdmin(Strak):
         super().save_related(request, form, formsets, change)
         if andere:
             form.instance.groups.add(*andere)
+        self._meld_waar(request, form.instance)
+
+    def _meld_waar(self, request, item):
+        """Na opslaan zeggen op hoeveel schermen het komt, of waarschuwen dat het nergens staat."""
+        from django.db.models import Q
+
+        schermen = Screen.objects.filter(is_active=True).filter(
+            Q(items=item) | Q(group__items=item)).filter(
+            orientation__in=[item.orientation] if item.orientation != "all" else ["portrait", "landscape"]).distinct()
+        n = schermen.count()
+        if not item.is_active:
+            return
+        if not (item.groups.exists() or item.screens.exists()):
+            self.message_user(request, f"Let op: '{item.title}' staat op geen enkel scherm. Kies bij 'Waar' een "
+                                       "schermgroep of scherm.", messages.WARNING)
+        elif not n:
+            self.message_user(request, f"Let op: '{item.title}' komt nu op geen enkel actief scherm "
+                                       "(geen schermen in de gekozen groep, of de stand staand/liggend past niet).",
+                              messages.WARNING)
+        else:
+            namen = ", ".join(sc.name for sc in schermen[:5]) + (f" en nog {n - 5}" if n > 5 else "")
+            self.message_user(request, f"'{item.title}' komt op {n} scherm{'en' if n != 1 else ''}: {namen}.",
+                              messages.INFO)
 
     def get_changeform_initial_data(self, request):
         """Vanuit de agenda: start/eind als '2026-12-06 14:00' meegeven."""
@@ -710,8 +926,47 @@ class ContentItemAdmin(Strak):
         self.message_user(request, "Kopie gemaakt (staat nog uit).", messages.SUCCESS)
 
 
+def geheim_veld_form(model, veld):
+    """Formulier waarin een sleutel niet leesbaar op het scherm staat (meekijkers, schermafdrukken).
+    Leeg laten = de bewaarde sleutel blijft staan."""
+
+    class GeheimForm(forms.ModelForm):
+        class Meta:
+            fields = "__all__"
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            f = self.fields.get(veld)
+            if f is None:
+                return
+            bewaard = bool(getattr(self.instance, veld, ""))
+            f.required = False
+            f.widget = forms.PasswordInput(render_value=False, attrs={
+                "autocomplete": "new-password", "class": "vTextField",
+                "placeholder": "•••••••• bewaard (leeg laten = niet wijzigen)" if bewaard else "plak hier de sleutel",
+            })
+
+        def clean(self):
+            data = super().clean()
+            if not data.get(veld) and self.instance.pk:
+                data[veld] = getattr(type(self.instance).objects.get(pk=self.instance.pk), veld)
+            return data
+
+    GeheimForm.Meta.model = model
+    return GeheimForm
+
+
+class EnkelInstellingMixin:
+    """Instellingen met maar één rij: titel 'Yesplan-instellingen' zonder 'wijzigen' en zonder dubbele ondertitel."""
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        extra = {"title": capfirst(self.model._meta.verbose_name), "subtitle": None, **(extra_context or {})}
+        return super().changeform_view(request, object_id, form_url, extra)
+
+
 @admin.register(YesplanSettings)
-class YesplanSettingsAdmin(Strak):
+class YesplanSettingsAdmin(EnkelInstellingMixin, Strak):
+    form = geheim_veld_form(YesplanSettings, "api_key")
     readonly_fields = ["status", "help_links"]
     fieldsets = [
         ("Status", {"fields": ["status", "help_links"]}),
@@ -721,7 +976,7 @@ class YesplanSettingsAdmin(Strak):
     ]
 
     def has_add_permission(self, request):
-        return super().has_add_permission(request) and not YesplanSettings.objects.exists()
+        return False  # er is er altijd precies één: de lijst maakt hem zo nodig aan en opent hem
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -756,12 +1011,13 @@ class YesplanSettingsAdmin(Strak):
 
 
 @admin.register(OVSettings)
-class OVSettingsAdmin(Strak):
+class OVSettingsAdmin(EnkelInstellingMixin, Strak):
+    form = geheim_veld_form(OVSettings, "ns_api_key")
     readonly_fields = ["status"]
     fields = ["status", "station_code", "station_name", "ns_api_key"]
 
     def has_add_permission(self, request):
-        return super().has_add_permission(request) and not OVSettings.objects.exists()
+        return False  # er is er altijd precies één: de lijst maakt hem zo nodig aan en opent hem
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -797,8 +1053,9 @@ class MediaFileForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["title"].required = False
-        self.fields["title"].widget.attrs["placeholder"] = "naam van het bestand"
+        if "title" in self.fields:  # niet bij alleen-bekijken (dan heeft het formulier geen velden)
+            self.fields["title"].required = False
+            self.fields["title"].widget.attrs["placeholder"] = "naam van het bestand"
 
     def clean_file(self):
         from . import media
@@ -901,20 +1158,61 @@ def _media_in_gebruik(m):
             or m.overlay_dias.exists() or m.overlay_slideshows.exists())
 
 
+def _naam(user):
+    """Naam van een gebruiker als gewone tekst (geen link naar het gebruikersbeheer, dat niet iedereen mag zien)."""
+    if not user:
+        return "–"
+    return user.get_full_name() or user.username
+
+
+class GebruikFilter(admin.SimpleListFilter):
+    """Om op te ruimen: welke bestanden nergens (meer) in staan."""
+    title = "gebruik"
+    parameter_name = "gebruik"
+
+    def lookups(self, request, model_admin):
+        return [("ja", "In gebruik"), ("nee", "Nergens gebruikt")]
+
+    def queryset(self, request, queryset):
+        from django.db.models import Q
+
+        leeg = Q(items=None, sjablonen=None, dias=None, overlay_dias=None, overlay_slideshows=None)
+        if self.value() == "nee":
+            return queryset.filter(leeg)
+        if self.value() == "ja":
+            return queryset.exclude(leeg)
+        return queryset
+
+
 @admin.register(MediaFile)
 class MediaFileAdmin(Strak):
+    leeg = ("Nog geen media", "Upload hier foto's (JPG, PNG) en video's (MP4). Daarna kun je ze inplannen of in een slideshow zetten.", "Bestanden uploaden")
+    leeg_url = "admin:signage_mediafile_upload"
     form = MediaFileForm
-    list_display = ["thumb", "title", "map", "cats", "kind", "afmeting", "stand_col", "grootte", "gebruikt", "created"]
+    list_display = ["thumb", "title", "map_col", "cats", "formaat", "grootte", "gebruikt"]
     list_display_links = ["thumb", "title"]
-    list_filter = ["map", "categorieen", "kind", "created"]
+    list_filter = [GebruikFilter, "map", "categorieen", "kind", "created"]
     search_fields = ["title", "map__name", "categorieen__name"]
-    readonly_fields = ["preview", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
+    readonly_fields = ["preview", "kind", "afmeting", "grootte", "gebruikt", "geupload_door", "created"]
     list_per_page = 50
     actions = ["aan_slideshow", "naar_map", "categorie_erbij"]
 
     @admin.display(description="categorieën")
     def cats(self, obj):
         return ", ".join(c.name for c in obj.categorieen.all()) or "–"
+
+    @admin.display(description="map", ordering="map__name")
+    def map_col(self, obj):
+        return obj.map.name if obj.map_id else "–"
+
+    @admin.display(description="formaat", ordering="width")
+    def formaat(self, obj):
+        """'Video · 1920 × 1080 · liggend' op één plek in plaats van drie kolommen."""
+        soort = "Video" if obj.kind == "video" else "Afbeelding"
+        if not obj.width:
+            return soort
+        return format_html('{}<br><small class="wt-klein">{} × {} · {}</small>', soort, obj.width, obj.height,
+                           obj.stand)
 
     def changelist_view(self, request, extra_context=None):
         # Mappenbalk boven de lijst: klik op een map om alleen die bestanden te zien.
@@ -1006,7 +1304,11 @@ class MediaFileAdmin(Strak):
     def get_fields(self, request, obj=None):
         if obj is None:
             return ["file", "title", "map", "categorieen"]
-        return ["preview", "title", "file", "map", "categorieen", "kind", "afmeting", "grootte", "gebruikt", "uploaded_by", "created"]
+        return ["preview", "title", "file", "map", "categorieen", "kind", "afmeting", "grootte", "gebruikt", "geupload_door", "created"]
+
+    @admin.display(description="geüpload door")
+    def geupload_door(self, obj):
+        return _naam(obj.uploaded_by)
 
     @admin.display(description="")
     def thumb(self, obj):
@@ -1023,10 +1325,6 @@ class MediaFileAdmin(Strak):
     @admin.display(description="afmeting")
     def afmeting(self, obj):
         return f"{obj.width} × {obj.height}" if obj.width else "–"
-
-    @admin.display(description="stand")
-    def stand_col(self, obj):
-        return obj.stand or "–"
 
     @admin.display(description="grootte", ordering="size")
     def grootte(self, obj):
@@ -1141,6 +1439,7 @@ class MediaCategorieAdmin(_MediaOrdeningAdmin):
 
 @admin.register(Sjabloon)
 class SjabloonAdmin(Strak):
+    leeg = ("Nog geen sjablonen", "Een sjabloon is een vaste opmaak in de huisstijl (bewegwijzering, promotie, mededeling, menukaart of uitgang). Collega's vullen alleen de teksten in.", "Eerste sjabloon maken")
     list_display = ["name", "layout", "color", "gebruikt", "voorbeeld", "is_active"]
     list_filter = ["layout", "is_active"]
     search_fields = ["name", "notes"]
@@ -1157,9 +1456,7 @@ class SjabloonAdmin(Strak):
 
     @admin.display(description="voorbeeld")
     def voorbeeld(self, obj):
-        url = reverse("sjabloon_preview", args=[obj.pk])
-        return format_html('<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
-                           '<a href="{0}?orientation=landscape" target="_blank">liggend</a>', url)
+        return voorbeeld_links(reverse("sjabloon_preview", args=[obj.pk]))
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(n_items=Count("items"))
@@ -1203,6 +1500,7 @@ class RSSFeedForm(forms.ModelForm):
 
 @admin.register(RSSFeed)
 class RSSFeedAdmin(Strak):
+    leeg = ("Nog geen RSS-feeds", "Voeg een nieuwsfeed toe, bijvoorbeeld https://feeds.nos.nl/nosnieuwsalgemeen. Daarna kun je bij Planning het nieuws op een scherm zetten.", "Feed toevoegen")
     form = RSSFeedForm
     list_display = ["name", "url_kort", "gebruikt", "is_active"]
     list_editable = ["is_active"]
@@ -1331,6 +1629,22 @@ def _app_list_met_agenda(request, app_label=None):
 
 admin.site.get_app_list = _app_list_met_agenda
 
+_standaard_index = admin.site.index
+
+
+def _index_met_overzicht(request, extra_context=None):
+    """Startpagina met snelknoppen, meldingen en wat er nu op elk scherm staat (zie startpagina.py)."""
+    from . import startpagina
+
+    return _standaard_index(request, {**startpagina.context(request), **(extra_context or {})})
+
+
+admin.site.index = _index_met_overzicht
+
+from .inloggen import InlogForm  # noqa: E402
+
+admin.site.login_form = InlogForm  # na te veel verkeerde wachtwoorden een kwartier wachten
+
 
 class DiaInline(admin.TabularInline):
     model = Dia
@@ -1339,6 +1653,12 @@ class DiaInline(admin.TabularInline):
     readonly_fields = ["dia_voorbeeld"]
     autocomplete_fields = ["media", "overlay"]
     classes = ["wt-dias"]
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        field = _alleen_plusje(super().formfield_for_dbfield(db_field, request, **kwargs))
+        if db_field.name == "inhoud" and field is not None and isinstance(field.widget, RelatedFieldWidgetWrapper):
+            field.widget.can_add_related = False  # content maak je bij Planning, niet vanuit een dia
+        return field
 
     @admin.display(description="")
     def dia_voorbeeld(self, obj):
@@ -1356,7 +1676,9 @@ class DiaInline(admin.TabularInline):
 
 @admin.register(Slideshow)
 class SlideshowAdmin(Strak):
-    list_display = ["name", "aantal", "ingepland", "voorbeeld"]
+    leeg = ("Nog geen slideshows", "Een slideshow is een reeks foto's, video's of sjablonen die na elkaar afspelen. Tip: bij Media kun je meerdere bestanden in één keer uploaden en meteen in een nieuwe slideshow zetten.", "Eerste slideshow maken")
+    list_display = ["thumb", "name", "aantal", "ingepland", "voorbeeld"]
+    list_display_links = ["thumb", "name"]
     search_fields = ["name"]
     fields = ["name", "standaard_duur", "overgang", "overlay", "notes", "voorbeeld"]
     autocomplete_fields = ["overlay"]
@@ -1367,11 +1689,36 @@ class SlideshowAdmin(Strak):
         js = ["signage/admin-dias.js"]
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related("dias", "items__groups", "items__screens")
+        return super().get_queryset(request).prefetch_related(
+            "dias__media", "dias__inhoud", "items__groups", "items__screens")
 
-    @admin.display(description="dia's")
+    @admin.display(description="")
+    def thumb(self, obj):
+        for d in obj.dias.all():
+            if d.media and d.media.kind == "image":
+                return format_html('<img src="{}" class="wt-thumb" loading="lazy" alt="">', d.media.file.url)
+        return format_html('<span class="wt-thumb-ico">🎞️</span>')
+
+    @admin.display(description="dia's en speelduur")
     def aantal(self, obj):
-        return obj.dias.count()
+        dias = list(obj.dias.all())
+        if not dias:
+            return format_html('<span class="wt-label wt-label-fout">leeg</span>')
+        seconden, videos = 0, 0
+        for d in dias:
+            if d.duur:
+                seconden += d.duur
+            elif d.inhoud_id:
+                seconden += d.inhoud.duration or obj.standaard_duur
+            elif d.media and d.media.kind == "video":
+                videos += 1  # speelt tot het eind; lengte weten we niet
+            else:
+                seconden += obj.standaard_duur
+        tekst = "1 dia" if len(dias) == 1 else f"{len(dias)} dia's"
+        duur = f"{seconden // 60}:{seconden % 60:02d} min" if seconden >= 60 else f"{seconden} s"
+        if videos:
+            duur = (f"{duur} + " if seconden else "") + ("1 video" if videos == 1 else f"{videos} video's")
+        return format_html('{}<br><small class="wt-klein">{}</small>', tekst, duur)
 
     @admin.display(description="ingepland op")
     def ingepland(self, obj):
@@ -1386,9 +1733,7 @@ class SlideshowAdmin(Strak):
     def voorbeeld(self, obj):
         if not obj or not obj.pk:
             return "Verschijnt na opslaan."
-        url = reverse("slideshow_preview", args=[obj.pk])
-        return format_html('<a href="{0}?orientation=portrait" target="_blank">staand</a> · '
-                           '<a href="{0}?orientation=landscape" target="_blank">liggend</a>', url)
+        return voorbeeld_links(reverse("slideshow_preview", args=[obj.pk]))
 
 
 from . import rechten  # noqa: E402,F401  Groepen met het vinkjesscherm voor rechten

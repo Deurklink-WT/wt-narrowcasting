@@ -30,8 +30,9 @@ PLAYER_VERSION = _player_version()
 
 
 def _client_ip(request):
-    fwd = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    return (fwd.split(",")[0].strip() if fwd else request.META.get("REMOTE_ADDR")) or None
+    from .inloggen import client_ip
+
+    return client_ip(request)
 
 
 def pauze(show):
@@ -236,6 +237,13 @@ def api_playlist(request, key):
         last_ip=_client_ip(request),
         last_user_agent=request.META.get("HTTP_USER_AGENT", "")[:300],
     )
+    if "meld" in request.GET:
+        # Het scherm meldt wat er misging (video hing, bestand laadde niet); zie spelerlog.py.
+        from . import spelerlog
+
+        spelerlog.bewaar(screen.pk, spelerlog.uit_verzoek(request.GET["meld"]))
+        if request.GET.get("alleen") == "melden":
+            return JsonResponse({"ok": True})
     items = items_for_screen(screen) if screen.is_active else []
     return JsonResponse(
         {
@@ -267,26 +275,40 @@ def _draai_videos(items, screen, request):
     return items
 
 
+def _stand(waarde, standaard="portrait"):
+    """Alleen 'portrait' of 'landscape' doorlaten uit het webadres."""
+    return waarde if waarde in ("portrait", "landscape") else standaard
+
+
+def _voorbeeld_scherm(naam, orientation):
+    return {"name": naam, "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""}
+
+
+def _voorbeeld_pagina(request, api, naam, orientation):
+    """De player-pagina voor een voorbeeld in het beheer (geen echt scherm)."""
+    return render(request, "signage/player.html", {"screen": None, "config": {
+        "api": api,
+        "screen": _voorbeeld_scherm(naam, orientation),
+        "player_version": PLAYER_VERSION,
+        "preview": True,
+    }})
+
+
+def _voorbeeld_json(naam, orientation, items):
+    return JsonResponse({
+        "screen": _voorbeeld_scherm(naam, orientation),
+        "player_version": PLAYER_VERSION,
+        "server_time": timezone.localtime().isoformat(),
+        "items": items,
+    })
+
+
 @staff_member_required
 @never_cache
 def preview(request, pk):
     item = get_object_or_404(ContentItem, pk=pk)
-    orientation = request.GET.get("orientation") or (
-        item.orientation if item.orientation != "all" else "portrait"
-    )
-    return render(
-        request,
-        "signage/player.html",
-        {
-            "screen": None,
-            "config": {
-                "api": f"/api/voorbeeld/{item.pk}/?orientation={orientation}",
-                "screen": {"name": "Voorbeeld", "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
-                "player_version": PLAYER_VERSION,
-                "preview": True,
-            },
-        },
-    )
+    orientation = _stand(request.GET.get("orientation"), item.orientation if item.orientation != "all" else "portrait")
+    return _voorbeeld_pagina(request, f"/api/voorbeeld/{item.pk}/?orientation={orientation}", "Voorbeeld", orientation)
 
 
 VOORBEELDTEKST = {
@@ -358,83 +380,44 @@ def sjabloon_preview(request, pk):
     if pk:
         get_object_or_404(Sjabloon, pk=pk)
     params = request.GET.copy()
-    orientation = params.get("orientation", "portrait")
+    orientation = _stand(params.get("orientation"))
     params["orientation"] = orientation
-    return render(request, "signage/player.html", {"screen": None, "config": {
-        "api": f"/api/sjabloon/{pk}/?{params.urlencode()}",
-        "screen": {"name": "Voorbeeld", "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
-        "player_version": PLAYER_VERSION,
-        "preview": True,
-    }})
+    return _voorbeeld_pagina(request, f"/api/sjabloon/{pk}/?{params.urlencode()}", "Voorbeeld", orientation)
 
 
 @staff_member_required
 @never_cache
 def api_sjabloon(request, pk):
     sj = get_object_or_404(Sjabloon, pk=pk) if pk else Sjabloon(name="Voorbeeld")
-    orientation = request.GET.get("orientation", "portrait")
-    return JsonResponse({
-        "screen": {"name": "Voorbeeld", "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
-        "player_version": PLAYER_VERSION,
-        "server_time": timezone.localtime().isoformat(),
-        "items": [_sjabloon_item(sj, request)],
-    })
+    return _voorbeeld_json("Voorbeeld", _stand(request.GET.get("orientation")), [_sjabloon_item(sj, request)])
 
 
 @staff_member_required
 @never_cache
 def api_preview(request, pk):
     item = get_object_or_404(ContentItem, pk=pk)
-    orientation = request.GET.get("orientation", "portrait")
     items = playlist_payload([item], request)
     # In het voorbeeld de planning negeren
     for data in items:
         data.update({"start": None, "end": None, "weekdays": "1234567", "time_from": None, "time_to": None})
-    return JsonResponse(
-        {
-            "screen": {"name": "Voorbeeld", "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
-            "player_version": PLAYER_VERSION,
-            "server_time": timezone.localtime().isoformat(),
-            "items": items,
-        }
-    )
+    return _voorbeeld_json("Voorbeeld", _stand(request.GET.get("orientation")), items)
 
 
 @staff_member_required
 @never_cache
 def slideshow_preview(request, pk):
     show = get_object_or_404(Slideshow, pk=pk)
-    orientation = request.GET.get("orientation", "portrait")
-    return render(
-        request,
-        "signage/player.html",
-        {
-            "screen": None,
-            "config": {
-                "api": f"/api/slideshow/{show.pk}/?orientation={orientation}",
-                "screen": {"name": show.name, "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
-                "player_version": PLAYER_VERSION,
-                "preview": True,
-            },
-        },
-    )
+    orientation = _stand(request.GET.get("orientation"))
+    return _voorbeeld_pagina(request, f"/api/slideshow/{show.pk}/?orientation={orientation}", show.name, orientation)
 
 
 @staff_member_required
 @never_cache
 def api_slideshow(request, pk):
     show = get_object_or_404(Slideshow, pk=pk)
-    orientation = request.GET.get("orientation", "portrait")
     tijdelijk = ContentItem(pk=0, title=show.name, kind=ContentItem.KIND_SLIDESHOW, slideshow=show,
                             modified=show.modified)
-    return JsonResponse(
-        {
-            "screen": {"name": show.name, "key": "", "orientation": orientation, "rotation": 0, "reload_token": ""},
-            "player_version": PLAYER_VERSION,
-            "server_time": timezone.localtime().isoformat(),
-            "items": playlist_payload([tijdelijk], request),
-        }
-    )
+    return _voorbeeld_json(show.name, _stand(request.GET.get("orientation")), playlist_payload([tijdelijk], request))
 
 
 @never_cache

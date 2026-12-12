@@ -1,7 +1,7 @@
 {% extends "admin/base.html" %}
 {% load static %}
 {% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
-{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'signage/admin-huisstijl.css' %}"><link rel="stylesheet" href="{% static 'signage/admin-acties.css' %}"><script src="{% static 'signage/admin-acties.js' %}" defer></script>
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'signage/admin-huisstijl.css' %}"><link rel="stylesheet" href="{% static 'signage/admin-acties.css' %}"><link rel="stylesheet" href="{% static 'signage/admin-beheer.css' %}"><script src="{% static 'signage/admin-acties.js' %}" defer></script>
 <script>/* altijd de lichte huisstijl */try{localStorage.setItem("theme","light");}catch(e){}document.documentElement.dataset.theme="light";</script>{% endblock %}
 {% block branding %}
 <div id="site-name">

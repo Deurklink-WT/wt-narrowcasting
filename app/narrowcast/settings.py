@@ -128,7 +128,10 @@ FILE_UPLOAD_PERMISSIONS = 0o644
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    # Met tijd erbij, zodat een fout die iemand meldt ("om 14:05 ging het mis") terug te vinden is in
+    # `docker compose logs web`.
+    "formatters": {"tijd": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s", "datefmt": "%d-%m %H:%M:%S"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "tijd"}},
     "root": {"handlers": ["console"], "level": "INFO"},
 }
 

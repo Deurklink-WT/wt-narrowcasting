@@ -1,9 +1,37 @@
 {% extends "admin/index.html" %}
 {% block content %}
-{% if perms.signage.view_contentitem %}<a class="wt-agenda-tegel" href="{% url 'agenda' %}">
-  <span class="ico">📅</span>
-  <span><b>Agenda</b><span>Voorstellingen en planning per week</span></span>
-</a>{% endif %}
+<div class="wt-start">
+{% if wt_snel %}<div class="wt-snel">
+  {% for k in wt_snel %}<a href="{{ k.url }}" class="{{ k.klasse }}"><span class="ico">{{ k.ico }}</span><span><b>{{ k.titel }}</b><small>{{ k.uitleg }}</small></span></a>{% endfor %}
+</div>{% endif %}
+
+{% if wt_meldingen or wt_alles_goed %}<ul class="wt-meldingen">
+  {% for m in wt_meldingen %}<li class="{{ m.soort }}">{{ m.tekst }}{% if m.link %} <a href="{{ m.link }}">{{ m.linktekst }} ›</a>{% endif %}</li>{% endfor %}
+  {% if wt_alles_goed and not wt_meldingen %}<li class="ok">Alles in orde: alle schermen zijn verbonden en er zijn geen meldingen.</li>{% endif %}
+</ul>{% endif %}
+
+{% if wt_schermen %}<section class="wt-blok">
+  <h2>Schermen <small>wat staat er nu op</small></h2>
+  <div class="wt-schermen">
+  {% for k in wt_schermen %}<div class="wt-scherm">
+    <div class="wt-scherm-kop">{% if wt_mag_schermen_zien %}<a href="{{ k.url }}">{{ k.scherm.name }}</a>{% else %}<b>{{ k.scherm.name }}</b>{% endif %}<span class="wt-label wt-label-{{ k.klasse }}">{{ k.status }}</span></div>
+    <p>{% firstof k.scherm.location "–" %}{% if k.scherm.group %} · {{ k.scherm.group }}{% endif %}{% if k.gezien %} · gezien {{ k.gezien }}{% endif %}</p>
+    {% if k.haperingen %}<p class="wt-hapert">{% if wt_mag_schermen_zien %}<a href="{{ k.url }}">{% endif %}{{ k.haperingen }}× gehaperd in de afgelopen 24 uur{% if wt_mag_schermen_zien %}</a>{% endif %}</p>{% endif %}
+    <p class="nu">{% if k.nu %}<b>Nu:</b> {{ k.nu|join:", " }}{% else %}<i>Er staat nu niets gepland.</i>{% endif %}</p>
+    <p><a href="{{ k.player }}" target="_blank">schermpagina openen ↗</a></p>
+  </div>{% endfor %}
+  </div>
+</section>{% endif %}
+
+{% if wt_gewijzigd %}<section class="wt-blok">
+  <h2>Laatst gewijzigd</h2>
+  <table class="wt-tabel">
+    {% for g in wt_gewijzigd %}<tr><td><a href="{{ g.url }}">{{ g.item.title }}</a></td><td>{{ g.item.get_kind_display|truncatechars:40 }}</td><td>{% if g.item.created_by %}{% firstof g.item.created_by.get_full_name g.item.created_by.username %}{% endif %}</td><td class="wt-klein">{{ g.wanneer }}</td></tr>{% endfor %}
+  </table>
+</section>{% endif %}
+
+<section class="wt-blok"><h2>Alle onderdelen</h2></section>
+</div>
 {{ block.super }}
 {% endblock %}
 {% block sidebar %}
@@ -19,5 +47,4 @@
   </div>
 </div>
 {% endif %}
-{{ block.super }}
 {% endblock %}
